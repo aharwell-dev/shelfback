@@ -89,7 +89,14 @@ struct LibraryMapView: View {
         .onAppear { if stale || sketches.isEmpty { rebuild() } }
         .onChange(of: bookcases.count) { _, _ in rebuild() }
         .onChange(of: router.tab) { _, tab in
-            if tab == .library && stale { rebuild() }
+            // Redraw after the tab has switched, so the switch itself stays quick; the last
+            // drawings show meanwhile.
+            if tab == .library && stale {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if stale && router.tab == .library { rebuild() }
+                }
+            }
         }
         // Edits, scans and syncs all save the library; redraw shortly after, or on return to this tab.
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)

@@ -8,7 +8,11 @@ struct SettingsView: View {
     @Environment(LibraryManager.self) private var libraries
     @Query(sort: \Bookcase.sortOrder) private var bookcases: [Bookcase]
     @Query(sort: \Room.sortOrder) private var rooms: [Room]
-    @Query private var books: [Book]
+    /// The book count shown under About, counted when Settings opens rather than by loading every book.
+    @State private var bookCount = 0
+
+    /// Every book, fetched only when an action needs them.
+    private var books: [Book] { (try? context.fetch(FetchDescriptor<Book>())) ?? [] }
 
     @State private var apiKey = AppSettings.apiKey
     @State private var draftKey = ""
@@ -81,15 +85,20 @@ struct SettingsView: View {
                             Text("sk-ant-…\(String(apiKey.suffix(4)))").font(Theme.mono(14))
                         }
                     }
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty else { return }
-                        Task { @MainActor in
-                            AppSettings.apiKey = pasted
-                            apiKey = AppSettings.apiKey
-                            await testKey()
+                    Button {
+                        // iOS may ask once to allow pasting from the clipboard.
+                        guard let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                              !pasted.isEmpty else {
+                            keyCheck = "The clipboard is empty. Copy the key in the Claude Console first."
+                            return
                         }
+                        AppSettings.apiKey = pasted
+                        apiKey = AppSettings.apiKey
+                        Task { await testKey() }
+                    } label: {
+                        Label(apiKey.isEmpty ? "Paste key from clipboard" : "Replace with key from clipboard",
+                              systemImage: "doc.on.clipboard")
                     }
-                    .labelStyle(.titleAndIcon)
                     if !apiKey.isEmpty {
                         Button {
                             Task { await testKey() }
@@ -137,7 +146,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Spine recognition (Claude)")
                 } footer: {
-                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read quickly first; only spines Claude is unsure of are read again, closer, at the effort chosen here. Bookcase descriptions, class numbers and Ask use the simple-task model. With Draw objects on, a shelf photographed with objects and no books is marked with what it holds, and its objects are drawn in place like books. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Paste; the app saves it and checks it with Claude, which costs nothing.")
+                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read quickly first; only spines Claude is unsure of are read again, closer, at the effort chosen here. Bookcase descriptions, class numbers and Ask use the simple-task model. With Draw objects on, a shelf photographed with objects and no books is marked with what it holds, and its objects are drawn in place like books. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Replace with key from clipboard; the app saves it and checks it with Claude, which costs nothing.")
                 }
 
                 Section {
@@ -241,8 +250,9 @@ struct SettingsView: View {
                 WebCompanionSection()
 
                 Section("About") {
-                    LabeledContent("Books", value: "\(books.count)")
-                    LabeledContent("Address format", value: "Case–Shelf–Position")
+                    LabeledContent("Books", value: "\(bookCount)")
+                        .onAppear { bookCount = (try? context.fetchCount(FetchDescriptor<Book>())) ?? 0 }
+                    LabeledContent("Address format", value: "Room–Cluster–Case–Shelf–Book")
                     Text("Addresses read room, cluster, bookcase, shelf counted from the top, then position counted from the left. LIV-A-2-3-07 is the seventh book on the third shelf of the second bookcase in cluster A of the living room.")
                         .font(.caption).foregroundStyle(Theme.inkMuted)
                 }
@@ -290,9 +300,10 @@ struct SettingsView: View {
     @MainActor private func exportRecords(_ format: MARCExport.Format) {
         // Records use each book's uid as their control number (001).
         var assigned = false
-        for b in books where b.uid.isEmpty { b.uid = UUID().uuidString; assigned = true }
+        let all = books
+        for b in all where b.uid.isEmpty { b.uid = UUID().uuidString; assigned = true }
         if assigned { try? context.save() }
-        let snapshots = books.map(BookSnapshot.init)
+        let snapshots = all.map(BookSnapshot.init)
         exportingRecords = true
         recordsURL = nil
         Task {

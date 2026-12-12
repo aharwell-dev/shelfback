@@ -38,10 +38,12 @@ struct CatalogView: View {
             return terms.allSatisfy { blob.localizedStandardContains($0) }
         }
         switch sort {
-        case .callNumber: return filtered.sorted { LCCallNumber.sortKey($0.lcCallNumber) < LCCallNumber.sortKey($1.lcCallNumber) }
+        // Each book's sort key is worked out once, not on every comparison.
+        case .callNumber:
+            return filtered.map { (LCCallNumber.sortKey($0.lcCallNumber), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
         case .title: return filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         case .author: return filtered.sorted { $0.authorsText.localizedStandardCompare($1.authorsText) == .orderedAscending }
-        case .location: return filtered.sorted { locationKey($0) < locationKey($1) }
+        case .location: return filtered.map { (locationKey($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
         case .recent: return filtered.sorted { $0.dateAdded > $1.dateAdded }
         }
     }
@@ -71,14 +73,16 @@ struct CatalogView: View {
                             } else {
                                 StatsStrip(books: books, bookcases: bookcases)
                                 controls
+                                // Filtered and sorted once per redraw.
+                                let shown = results
                                 if layout == .list {
                                     LazyVStack(spacing: 10) {
-                                        ForEach(results) { book in row(book) }
+                                        ForEach(shown) { book in row(book) }
                                     }
                                 } else {
-                                    SpineWall(books: results)
+                                    SpineWall(books: shown)
                                 }
-                                if results.isEmpty {
+                                if shown.isEmpty {
                                     Text("No books match “\(query)”. Try Ask to search by meaning.")
                                         .foregroundStyle(Theme.inkMuted)
                                         .frame(maxWidth: .infinity)
