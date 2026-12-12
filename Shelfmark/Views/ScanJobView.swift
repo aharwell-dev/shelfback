@@ -181,10 +181,11 @@ struct ScanJobView: View {
 
 // MARK: - Live progress
 
-/// How recently the scan heard anything. Green means data is flowing. Amber is a quiet spell that
-/// is normal for the stage: Claude thinking over a hard section, or catalog lookups (a book that
-/// needs Claude's web research can take a minute or two, and the light only moves when a book
-/// finishes). Red means silence longer than that stage should take.
+/// Whether the scan is moving. Green while data is arriving; amber, with the time, during a quiet
+/// stretch that is part of the work: Claude thinking over a hard section, or catalog research (a
+/// book needing Claude's web research can take a couple of minutes, and nothing arrives until it's
+/// done). It never claims the scan has stopped: a request that truly stalls gives up on its own
+/// (after 90 seconds of silence) and is retried or skipped, and a scan that fails says so.
 struct LiveIndicator: View {
     let lastActivity: Date
     let now: Date
@@ -197,15 +198,13 @@ struct LiveIndicator: View {
         let (color, text): (Color, String) = {
             guard active else { return (Theme.inkMuted, "Idle") }
             if quiet < 15 { return (.green, "Live") }
-            if lookingUp {
-                return quiet < 240 ? (.yellow, "Researching · \(Int(quiet))s") : (.red, "No result for \(Int(quiet))s")
-            }
-            // A spine-reading request gives up after 90 s of silence and is retried or skipped.
-            return quiet < 90 ? (.yellow, "Claude thinking · \(Int(quiet))s") : (.red, "No data for \(Int(quiet))s")
+            let t = String(format: "%d:%02d", Int(quiet) / 60, Int(quiet) % 60)
+            if quiet >= 180 { return (.yellow, "Still working, a long one · \(t)") }
+            return (.yellow, lookingUp ? "Researching · \(t)" : "Claude thinking · \(t)")
         }()
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
-                .opacity(active && quiet < 15 ? (Int(now.timeIntervalSince1970 * 2) % 2 == 0 ? 1 : 0.35) : 1)
+                .opacity(active ? (Int(now.timeIntervalSince1970 * 2) % 2 == 0 ? 1 : 0.35) : 1)
             Text(text).font(Theme.mono(11, weight: .bold)).foregroundStyle(color)
         }
     }

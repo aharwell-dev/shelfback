@@ -10,6 +10,8 @@ struct ShelfBoundsView: View {
     var subtitle: String?
     let onDone: (CGRect) -> Void
     let onCancel: () -> Void
+    /// Turns the photo a quarter turn clockwise, for one that came out sideways or upside down.
+    var onRotate: (() -> Void)? = nil
 
     @State private var top: CGFloat = 0.06
     @State private var bottom: CGFloat = 0.94
@@ -76,10 +78,20 @@ struct ShelfBoundsView: View {
                 .padding(.bottom, 8)
             }
             .background(Theme.ground)
+            // A turned photo has a different shape: start the frame afresh.
+            .onChange(of: image) { _, _ in
+                top = 0.06; bottom = 0.94; left = 0.02; right = 0.98
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                if let onRotate {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(action: onRotate) { Label("Rotate", systemImage: "rotate.right") }
+                            .accessibilityLabel("Rotate photo a quarter turn")
+                    }
+                }
                 if let subtitle {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {

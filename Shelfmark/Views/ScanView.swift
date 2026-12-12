@@ -102,7 +102,8 @@ struct ScanView: View {
                                 title: "Frame shelf \(selectedShelf?.label ?? "")",
                                 subtitle: f.count > 1 ? "Photo \(f.index + 1) of \(f.count)" : nil,
                                 onDone: { advanceFraming($0) },
-                                onCancel: { framing = nil })
+                                onCancel: { framing = nil },
+                                onRotate: f.isVideo ? nil : { framing?.rotateCurrent() })
             }
             .alert("Camera access is off", isPresented: $cameraDenied) {
                 Button("Open Settings") {
@@ -587,9 +588,31 @@ struct Framing: Identifiable {
         case video(URL, frame: UIImage)
     }
     let id = UUID()
-    let source: Source
+    private(set) var source: Source
     var index = 0
     var crops: [CGRect] = []
+
+    init(source: Source) { self.source = source }
+
+    /// Turns the photo being framed a quarter turn clockwise.
+    mutating func rotateCurrent() {
+        guard case .photos(var p) = source, p.indices.contains(index) else { return }
+        p[index] = Self.rotatedClockwise(p[index])
+        source = .photos(p)
+    }
+
+    static func rotatedClockwise(_ image: UIImage) -> UIImage {
+        let size = CGSize(width: image.size.height, height: image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let c = ctx.cgContext
+            c.translateBy(x: size.width / 2, y: size.height / 2)
+            c.rotate(by: .pi / 2)
+            image.draw(in: CGRect(x: -image.size.width / 2, y: -image.size.height / 2,
+                                  width: image.size.width, height: image.size.height))
+        }
+    }
 
     var count: Int { if case .photos(let p) = source { return p.count } else { return 1 } }
     var isVideo: Bool { if case .video = source { return true } else { return false } }

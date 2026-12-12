@@ -329,7 +329,9 @@ final class ScanPipeline {
                             }
                             let checked = await Self.rereadUncertain(first, in: tile.image, claude: claude,
                                                                      effort: careful, known: knownLines) { event in
-                                if case .heartbeat = event { Task { @MainActor in self.lastActivity = .now } }
+                                // Any sign of life counts, including waiting out a rate limit before a retry.
+                                _ = event
+                                Task { @MainActor in self.lastActivity = .now }
                             }
                             TileReadingCache.shared.store(tile.image, scan: SpineScan(books: checked, shelfLeft: ends.left, shelfRight: ends.right,
                                                                                        objects: withObjects ? objectReadings : nil,
