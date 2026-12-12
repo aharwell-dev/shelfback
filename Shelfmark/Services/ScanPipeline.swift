@@ -374,8 +374,8 @@ final class ScanPipeline {
                     }
                 }
             }
-            // At most three sections in flight to stay within rate limits.
-            while next < min(3, allTiles.count) { addTile(next); next += 1 }
+            // At most four sections in flight to stay within rate limits.
+            while next < min(4, allTiles.count) { addTile(next); next += 1 }
             for await (i, result) in group {
                 switch result {
                 case .success(let r):
@@ -447,8 +447,12 @@ final class ScanPipeline {
                           let crop = ImageUtils.crop(tile, normalized: CGRect(x: cx0, y: 0, width: cx1 - cx0, height: 1)),
                           let jpeg = ImageUtils.jpegData(ImageUtils.scaled(crop, maxEdge: 2000), quality: 0.85) else { return nil }
                     let hints = await SpineOCR.recognize(in: crop).map(\.text)
-                    guard let again = try? await claude.readSpines(jpeg: jpeg, ocrHints: hints, effort: effort, known: known,
-                                                                   closeUp: true, onEvent: onEvent).books else { return nil }
+                    // A close-up only polishes the first reading, so it gets 45 seconds; past that the
+                    // section keeps what it has and the scan moves on.
+                    guard let again = await withTimeLimit(seconds: 45, {
+                        try? await claude.readSpines(jpeg: jpeg, ocrHints: hints, effort: effort, known: known,
+                                                     closeUp: true, onEvent: onEvent).books
+                    }) ?? nil else { return nil }
                     let span = cx1 - cx0
                     let mapped = again.map { r -> SpineReading in
                         var r = r
@@ -737,6 +741,21 @@ func apply(_ c: CatalogRecord, to book: Book, keepingCallNumber: Bool = false) {
 }
 
 /// Runs CPU-heavy image work off the main thread so the camera and UI stay responsive.
+/// Runs `work`, giving up after `seconds`: returns nil then, and cancels the work (an HTTP request
+/// in it is cancelled too).
+func withTimeLimit<T: Sendable>(seconds: Double, _ work: @escaping @Sendable () async -> T) async -> T? {
+    await withTaskGroup(of: T?.self) { group in
+        group.addTask { await work() }
+        group.addTask {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+    }
+}
+
 func offMain<T: Sendable>(_ work: @escaping () -> T) async -> T {
     await Task.detached(priority: .userInitiated) { work() }.value
 }
