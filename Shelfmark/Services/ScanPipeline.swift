@@ -165,6 +165,8 @@ final class ScanPipeline {
     var known: [KnownBook] = []
     /// The user said this shelf holds objects, not books: one cheap look, no spines or catalog.
     var objectsOnly = false
+    /// Whether this scan reads spine text on the device first (a Settings choice, fixed at start).
+    private(set) var readsTextOnDevice = AppSettings.readTextOnDevice
 
     var allBooks: [DraftBook] { segments.flatMap(\.books) }
     var spinesSoFar: Int { tiles.reduce(0) { $0 + $1.titles.count } }
@@ -326,8 +328,9 @@ final class ScanPipeline {
                           segmentCount: Int) async throws -> [SegmentReading] {
         let claude = self.claude
         let knownLines = known.map(\.line)
-        // Each section is read once, carefully, at the effort chosen in Settings (at least medium).
-        let careful = AppSettings.effort == "high" ? "high" : "medium"
+        // Each section is read once, at the effort chosen in Settings (low unless changed).
+        let careful = AppSettings.spineEffort
+        let useOCR = readsTextOnDevice
         let withObjects = AppSettings.drawObjects
         var results = Array(repeating: SegmentReading(), count: segmentCount)
         var failures: [String] = []
@@ -338,7 +341,8 @@ final class ScanPipeline {
                 let tile = allTiles[i]
                 group.addTask {
                     do {
-                        await self.update(i) { $0.phase = .ocr; $0.startedAt = .now }
+                        let started = Date()
+                        await self.update(i) { $0.phase = useOCR ? .ocr : .uploading; $0.startedAt = .now }
                         let readings: [SpineReading]
                         var ends: (left: Double?, right: Double?) = (nil, nil)
                         var objectReadings: [ObjectReading] = []
@@ -351,8 +355,8 @@ final class ScanPipeline {
                             contents = cached.contents ?? ""
                             await self.update(i, log: "Section \(i + 1): same picture as an earlier scan; reused its \(cached.books.count) spines") { _ in }
                         } else {
-                            let hints = await SpineOCR.recognize(in: tile.image).map(\.text)
-                            await self.update(i, log: "Section \(i + 1): read \(hints.count) text fragments on device") {
+                            let hints = useOCR ? await SpineOCR.recognize(in: tile.image).map(\.text) : []
+                            await self.update(i, log: useOCR ? "Section \(i + 1): read \(hints.count) text fragments on device" : nil) {
                                 $0.ocrFragments = hints.count; $0.phase = .uploading
                             }
                             // Large enough for small spine type in a single read.
@@ -388,7 +392,8 @@ final class ScanPipeline {
                             return DraftObject(label: o.label, box: CGRect(x: x0, y: y0, width: max(x1 - x0, 0.004), height: max(y1 - y0, 0.05)),
                                                colorHex: o.primaryColor, round: o.round)
                         }
-                        await self.update(i, log: "Section \(i + 1): \(books.count) spines identified") {
+                        let took = Int(Date().timeIntervalSince(started))
+                        await self.update(i, log: "Section \(i + 1): \(books.count) spines identified in \(took)s") {
                             $0.phase = .done; $0.finishedAt = .now; $0.titles = readings.map(\.title)
                         }
                         // The shelf's ends, in the photo's coordinates, taken only from the sections at

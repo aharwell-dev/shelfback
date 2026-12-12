@@ -21,7 +21,8 @@ struct SettingsView: View {
     @State private var checkingKey = false
     @State private var model = AppSettings.model
     @State private var fastModel = AppSettings.fastModel
-    @State private var effort = AppSettings.effort == "low" ? "medium" : AppSettings.effort
+    @State private var effort = AppSettings.spineEffort
+    @State private var readTextOnDevice = AppSettings.readTextOnDevice
     @State private var exportURL: URL?
     @State private var recataloging = false
     @State private var recatalogProgress = 0
@@ -124,10 +125,13 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never)
                         .onChange(of: model) { _, v in AppSettings.model = v }
                     Picker("Spine reading", selection: $effort) {
-                        Text("Medium").tag("medium")
-                        Text("High (most accurate)").tag("high")
+                        Text("Fast").tag("low")
+                        Text("Careful").tag("medium")
+                        Text("Most accurate (slow)").tag("high")
                     }
-                    .onChange(of: effort) { _, v in AppSettings.effort = v }
+                    .onChange(of: effort) { _, v in AppSettings.spineEffort = v }
+                    Toggle("Read spine text on device first (slower)", isOn: $readTextOnDevice)
+                        .onChange(of: readTextOnDevice) { _, v in AppSettings.readTextOnDevice = v }
                     Toggle("Look for objects during book scans", isOn: $drawObjects)
                         .onChange(of: drawObjects) { _, v in AppSettings.drawObjects = v }
                     LabeledContent("Simple tasks") {
@@ -146,7 +150,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Spine recognition (Claude)")
                 } footer: {
-                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read once, carefully, at the effort chosen here. Bookcase descriptions, class numbers, Ask and shelves scanned as Objects use the simple-task model. A shelf scanned as Objects is marked with what it holds and its objects are drawn in place like books; with Look for objects on, a book scan that finds only objects does the same. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Replace with key from clipboard; the app saves it and checks it with Claude, which costs nothing.")
+                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read once, at the setting chosen here: Fast suits most shelves; Careful and Most accurate take longer and cost more. Bookcase descriptions, class numbers, Ask and shelves scanned as Objects use the simple-task model. A shelf scanned as Objects is marked with what it holds and its objects are drawn in place like books; with Look for objects on, a book scan that finds only objects does the same. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Replace with key from clipboard; the app saves it and checks it with Claude, which costs nothing.")
                 }
 
                 Section {

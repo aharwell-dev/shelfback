@@ -286,14 +286,19 @@ private struct StepList: View {
     private enum StepState { case pending, active, done }
 
     var body: some View {
-        let steps: [(String, StepState, String)] = [
+        let allSteps: [(String, StepState, String)] = [
             ("Prepare image", state(for: [.preparing, .stitching], after: [.identifying, .cataloging, .review]), ""),
             ("Read text on device", ocrState, ocrDetail),
-            ("Identify spines with Claude", state(for: [.identifying], after: [.cataloging, .review]),
+            (pipeline.objectsOnly ? "Identify objects with Claude" : "Identify spines with Claude", state(for: [.identifying], after: [.cataloging, .review]),
              pipeline.spinesSoFar > 0 ? "\(pipeline.spinesSoFar) found" : ""),
             ("Look up LC records", state(for: [.cataloging], after: [.review]),
              pipeline.catalogTotal > 0 ? "\(pipeline.catalogDone)/\(pipeline.catalogTotal)" : ""),
         ]
+        // Steps this scan doesn't take are left out: text on the device is read only when that
+        // setting is on, and an objects scan neither reads spines nor looks anything up.
+        let steps = allSteps.enumerated().filter { i, _ in
+            (i != 1 || (pipeline.readsTextOnDevice && !pipeline.objectsOnly)) && (i < 3 || !pipeline.objectsOnly)
+        }.map(\.element)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                 HStack(spacing: 12) {

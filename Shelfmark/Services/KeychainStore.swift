@@ -67,6 +67,20 @@ enum AppSettings {
         set { UserDefaults.standard.set(newValue, forKey: "claudeEffort") }
     }
 
+    /// Effort for reading shelf spines: low (fast, the default), medium or high. Kept apart from
+    /// `effort` so earlier choices of medium don't carry over to scans.
+    static var spineEffort: String {
+        get { UserDefaults.standard.string(forKey: "spineEffort") ?? "low" }
+        set { UserDefaults.standard.set(newValue, forKey: "spineEffort") }
+    }
+
+    /// Read spine text on the device first and pass it to Claude as hints. Off by default:
+    /// it adds a slow step, and Claude reads the spines well without it.
+    static var readTextOnDevice: Bool {
+        get { UserDefaults.standard.bool(forKey: "spineOCR") }
+        set { UserDefaults.standard.set(newValue, forKey: "spineOCR") }
+    }
+
     /// After the fast catalog sources, research unmatched books with Claude and web search.
     static var deepCatalogSearch: Bool {
         get { UserDefaults.standard.object(forKey: "deepCatalogSearch") as? Bool ?? true }
