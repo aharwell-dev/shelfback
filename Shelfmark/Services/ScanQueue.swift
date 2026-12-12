@@ -2,6 +2,11 @@ import SwiftUI
 import SwiftData
 import UIKit
 
+/// What the user said a shelf holds. Objects skip spine reading and the catalog: one cheap look.
+enum ScanKind: String, Codable, Sendable {
+    case books, objects
+}
+
 /// One captured shelf waiting for, or going through, recognition.
 @MainActor
 @Observable
@@ -10,24 +15,28 @@ final class ScanJob: Identifiable {
     let shelfID: PersistentIdentifier
     let shelfLabel: String
     let mode: SaveMode
+    let kind: ScanKind
     let input: ScanInput
     let thumbnail: UIImage?
     let createdAt: Date
     let pipeline = ScanPipeline()
     var task: Task<Void, Never>?
 
-    init(shelf: Shelf, mode: SaveMode, input: ScanInput, id: UUID = UUID(), createdAt: Date = .now) {
+    init(shelf: Shelf, mode: SaveMode, input: ScanInput, kind: ScanKind = .books,
+         id: UUID = UUID(), createdAt: Date = .now) {
         self.id = id
         self.createdAt = createdAt
         self.shelfID = shelf.persistentModelID
         self.shelfLabel = shelf.label
         self.mode = mode
+        self.kind = kind
         self.input = input
         if case .photos(let photos) = input, let first = photos.first {
             self.thumbnail = first.preparingThumbnail(of: CGSize(width: 240, height: 180)) ?? first
         } else {
             self.thumbnail = nil
         }
+        pipeline.objectsOnly = kind == .objects
         // A rescan that replaces the shelf can keep the books it finds again.
         if mode == .replace { pipeline.known = KnownBook.onShelf(shelf) }
     }
@@ -51,13 +60,13 @@ final class ScanQueue {
     var readyCount: Int { jobs.filter(\.isReady).count }
     var activeCount: Int { jobs.filter { $0.isRunning || $0.isWaiting }.count }
 
-    func enqueue(shelf: Shelf, mode: SaveMode, input: ScanInput) {
-        let job = ScanJob(shelf: shelf, mode: mode, input: input)
+    func enqueue(shelf: Shelf, mode: SaveMode, input: ScanInput, kind: ScanKind = .books) {
+        let job = ScanJob(shelf: shelf, mode: mode, input: input, kind: kind)
         jobs.append(job)
         pump()
         let record = ScanQueueStore.Record(id: job.id, library: libraryID, shelf: shelf.persistentModelID,
                                            shelfUID: shelf.uid, label: shelf.label, mode: mode.rawValue,
-                                           createdAt: job.createdAt)
+                                           createdAt: job.createdAt, kind: kind.rawValue)
         Task {
             await ScanQueueStore.write(record, input: input)
             // Removed (or saved) while its photos were being written: don't leave it behind.
@@ -88,6 +97,7 @@ final class ScanQueue {
                 continue
             }
             jobs.append(ScanJob(shelf: shelf, mode: SaveMode(rawValue: record.mode) ?? .replace, input: input,
+                                kind: record.kind.flatMap(ScanKind.init(rawValue:)) ?? .books,
                                 id: record.id, createdAt: record.createdAt))
         }
         jobs.sort { $0.createdAt < $1.createdAt }
@@ -164,6 +174,8 @@ enum ScanQueueStore {
         let label: String
         let mode: String
         let createdAt: Date
+        /// Absent in records written before objects scans existed: books.
+        var kind: String?
         var photos: [String] = []
         var video: String?
         var band: CGRect?

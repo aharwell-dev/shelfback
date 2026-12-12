@@ -18,6 +18,7 @@ struct ScanView: View {
     @State private var selectedCase: Bookcase?
     @State private var selectedShelf: Shelf?
     @State private var saveMode: SaveMode = .replace
+    @State private var shelfKind: ScanKind = .books
     @State private var showNewCase = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var openJob: ScanJob?
@@ -90,7 +91,7 @@ struct ScanView: View {
                 }
                 captured = nil
             }) {
-                ShelfCameraScreen(title: "Shelf \(selectedShelf?.label ?? "")") { image in
+                ShelfCameraScreen(title: "Shelf \(selectedShelf?.label ?? "")", kind: $shelfKind) { image in
                     captured = image
                     showCamera = false
                 }
@@ -285,6 +286,15 @@ struct ScanView: View {
                 .padding(10)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
             }
+            Picker("Shelf holds", selection: $shelfKind) {
+                Text("Books").tag(ScanKind.books)
+                Text("Objects").tag(ScanKind.objects)
+            }
+            .pickerStyle(.segmented)
+            if shelfKind == .objects {
+                Text("No spines are read and nothing is cataloged: one quick, inexpensive look that draws the objects on the shelf.")
+                    .font(.footnote).foregroundStyle(Theme.inkMuted)
+            }
             if !shelf.books.isEmpty {
                 Picker("When saving", selection: $saveMode) {
                     ForEach(SaveMode.allCases) { Text($0.rawValue).tag($0) }
@@ -381,7 +391,7 @@ struct ScanView: View {
     /// so the user can keep photographing without waiting.
     @MainActor private func enqueue(_ input: ScanInput) {
         guard let shelf = selectedShelf else { return }
-        queue.enqueue(shelf: shelf, mode: saveMode, input: input)
+        queue.enqueue(shelf: shelf, mode: saveMode, input: input, kind: shelfKind)
         var message = "Shelf \(shelf.label) added to queue"
         if let bookcase = shelf.bookcase,
            let next = bookcase.orderedShelves.first(where: { $0.number == shelf.number + 1 }) {

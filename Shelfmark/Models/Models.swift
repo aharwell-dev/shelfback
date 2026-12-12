@@ -149,10 +149,9 @@ final class Shelf {
         }
     }
 
-    /// The objects to draw on this shelf, placed like books: only on a shelf that holds no books,
-    /// and only with "Draw objects" on in Settings.
+    /// The objects to draw on this shelf, placed like books: only on a shelf that holds no books.
     var drawnObjects: [PlacedObject] {
-        guard AppSettings.drawObjects, holdsNonBooks, books.isEmpty, let o = objects else { return [] }
+        guard holdsNonBooks, books.isEmpty, let o = objects else { return [] }
         return o.placed
     }
 

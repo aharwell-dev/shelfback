@@ -11,10 +11,23 @@ enum SpineOCR {
         let x: Double
     }
 
+    /// At most two images are read at once across every scan in progress, each at most 2000
+    /// pixels on its long edge and for at most 20 seconds: these are hints for Claude, not the
+    /// reading itself, and full-resolution passes on several shelves at once could take minutes.
     static func recognize(in image: CGImage) async -> [Fragment] {
+        await gate.acquire()
+        let small = ImageUtils.scaled(image, maxEdge: 2000)
+        let found = await withTimeLimit(seconds: 20) { await read(small) }
+        await gate.release()
+        return found ?? []
+    }
+
+    private static let gate = AsyncGate(2)
+
+    private static func read(_ image: CGImage) async -> [Fragment] {
         await withTaskGroup(of: [Fragment].self) { group in
             for orientation in [CGImagePropertyOrientation.up, .right, .left] {
-                group.addTask { recognize(image, orientation: orientation) }
+                group.addTask { await recognize(image, orientation: orientation) }
             }
             var all: [Fragment] = []
             for await part in group { all.append(contentsOf: part) }
@@ -24,13 +37,20 @@ enum SpineOCR {
         }
     }
 
-    private static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) -> [Fragment] {
+    private static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) async -> [Fragment] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.minimumTextHeight = 0.01
         let handler = VNImageRequestHandler(cgImage: image, orientation: orientation)
-        do { try handler.perform([request]) } catch { return [] }
+        // Vision ignores task cancellation; cancel the request itself so the time limit can end it.
+        do {
+            try await withTaskCancellationHandler {
+                try handler.perform([request])
+            } onCancel: {
+                request.cancel()
+            }
+        } catch { return [] }
         let observations = request.results ?? []
         return observations.compactMap { obs in
             guard let candidate = obs.topCandidates(1).first, candidate.confidence > 0.35 else { return nil }
@@ -47,5 +67,22 @@ enum SpineOCR {
             }
             return Fragment(text: text, x: x)
         }
+    }
+}
+
+/// Lets at most `limit` callers through at once; the rest wait their turn.
+actor AsyncGate {
+    private var available: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(_ limit: Int) { available = limit }
+
+    func acquire() async {
+        if available > 0 { available -= 1; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release() {
+        if waiting.isEmpty { available += 1 } else { waiting.removeFirst().resume() }
     }
 }

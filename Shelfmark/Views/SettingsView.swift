@@ -123,12 +123,12 @@ struct SettingsView: View {
                         .font(Theme.mono(14))
                         .textInputAutocapitalization(.never)
                         .onChange(of: model) { _, v in AppSettings.model = v }
-                    Picker("Careful re-reading", selection: $effort) {
+                    Picker("Spine reading", selection: $effort) {
                         Text("Medium").tag("medium")
                         Text("High (most accurate)").tag("high")
                     }
                     .onChange(of: effort) { _, v in AppSettings.effort = v }
-                    Toggle("Draw objects on shelves without books", isOn: $drawObjects)
+                    Toggle("Look for objects during book scans", isOn: $drawObjects)
                         .onChange(of: drawObjects) { _, v in AppSettings.drawObjects = v }
                     LabeledContent("Simple tasks") {
                         TextField("Model", text: $fastModel)
@@ -146,7 +146,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Spine recognition (Claude)")
                 } footer: {
-                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read quickly first; only spines Claude is unsure of are read again, closer, at the effort chosen here. Bookcase descriptions, class numbers and Ask use the simple-task model. With Draw objects on, a shelf photographed with objects and no books is marked with what it holds, and its objects are drawn in place like books. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Replace with key from clipboard; the app saves it and checks it with Claude, which costs nothing.")
+                    Text("Shelf photos are sent to the Claude API to identify spines. Each part of a shelf is read once, carefully, at the effort chosen here. Bookcase descriptions, class numbers, Ask and shelves scanned as Objects use the simple-task model. A shelf scanned as Objects is marked with what it holds and its objects are drawn in place like books; with Look for objects on, a book scan that finds only objects does the same. Your key is stored in the iOS Keychain on this device only. To change it, copy the new key and tap Replace with key from clipboard; the app saves it and checks it with Claude, which costs nothing.")
                 }
 
                 Section {

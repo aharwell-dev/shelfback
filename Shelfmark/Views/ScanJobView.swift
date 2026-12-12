@@ -42,7 +42,7 @@ struct ScanJobView: View {
         .sheet(item: $contentsShelf, onDismiss: {
             // Once the shelf is described, this scan has nothing left to save.
             if let shelf = context.model(for: job.shelfID) as? Shelf, shelf.holdsNonBooks {
-                if pipeline.allBooks.isEmpty && AppSettings.drawObjects && !pipeline.allObjects.isEmpty {
+                if pipeline.allBooks.isEmpty && (AppSettings.drawObjects || pipeline.objectsOnly) && !pipeline.allObjects.isEmpty {
                     // Keep the objects found, under the user's own description.
                     let note = shelf.contentsNote
                     queue.save(job, context: context, router: router)
@@ -63,7 +63,7 @@ struct ScanJobView: View {
 
     @MainActor private var review: some View {
         let included = pipeline.allBooks.filter(\.include).count
-        let objects = pipeline.allBooks.isEmpty && AppSettings.drawObjects ? pipeline.allObjects : []
+        let objects = pipeline.allBooks.isEmpty && (AppSettings.drawObjects || pipeline.objectsOnly) ? pipeline.allObjects : []
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {

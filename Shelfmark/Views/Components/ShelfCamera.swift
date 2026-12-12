@@ -153,6 +153,8 @@ struct CameraPreview: UIViewRepresentable {
 struct ShelfCameraScreen: View {
     let title: String
     var hint = "Fit the whole shelf, end to end."
+    /// Books or objects, switchable between shots in a series.
+    @Binding var kind: ScanKind
     let onFinish: (UIImage?) -> Void
 
     private let engine = ShelfCameraEngine.shared
@@ -196,6 +198,13 @@ struct ShelfCameraScreen: View {
                 .background(.black.opacity(0.5))
                 Spacer()
                 VStack(spacing: 14) {
+                    Picker("Shelf holds", selection: $kind) {
+                        Text("Books").tag(ScanKind.books)
+                        Text("Objects").tag(ScanKind.objects)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
+                    .colorScheme(.dark)
                     Button(action: { shutter() }) {
                         ZStack {
                             Circle().strokeBorder(.white, lineWidth: 4).frame(width: 76, height: 76)

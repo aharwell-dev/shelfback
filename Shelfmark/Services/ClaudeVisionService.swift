@@ -189,8 +189,7 @@ struct ClaudeVisionService {
     /// `onEvent` is called from a background task for every server event, so the UI can show
     /// that the request is alive, what Claude is examining, and each title as it is written.
     ///
-    /// `effort` overrides the setting (scans read each section at low effort first, then re-read
-    /// only uncertain spines more carefully). `known` lists books previously cataloged on the
+    /// `effort` overrides the setting. `known` lists books previously cataloged on the
     /// shelf, so a spine that is one of them can be matched instead of identified afresh.
     /// `closeUp` tells Claude the image is an enlarged part of the shelf.
     func readSpines(jpeg: Data, ocrHints: [String], effort: String? = nil, known: [String] = [],

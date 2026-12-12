@@ -447,6 +447,76 @@ struct CoverReader {
     }
 }
 
+// MARK: - Shelves of objects
+
+/// Reads a shelf the user has said holds objects, not books: one look with the simple-task model,
+/// no spine reading, no close-ups and no catalog lookups, so it costs a small fraction of a book scan.
+struct ShelfObjectReader {
+    private struct Result: Codable {
+        let objects: [ObjectReading]
+        let contents: String
+        let shelfLeft: Double
+        let shelfRight: Double
+        enum CodingKeys: String, CodingKey {
+            case objects, contents, shelfLeft = "shelf_left", shelfRight = "shelf_right"
+        }
+    }
+
+    private static let schema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "objects": ["type": "array", "items": [
+                "type": "object",
+                "properties": [
+                    "label": ["type": "string"],
+                    "x_start": ["type": "number"], "x_end": ["type": "number"],
+                    "y_top": ["type": "number"], "y_bottom": ["type": "number"],
+                    "primary_color": ["type": "string"],
+                    "round": ["type": "boolean"]
+                ],
+                "required": ["label", "x_start", "x_end", "y_top", "y_bottom", "primary_color", "round"],
+                "additionalProperties": false
+            ]],
+            "contents": ["type": "string"],
+            "shelf_left": ["type": "number"],
+            "shelf_right": ["type": "number"]
+        ],
+        "required": ["objects", "contents", "shelf_left", "shelf_right"],
+        "additionalProperties": false
+    ]
+
+    func read(jpeg: Data) async throws -> SpineScan {
+        let body: [String: Any] = [
+            "model": AppSettings.fastModel,
+            "max_tokens": 4000,
+            "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": Self.schema]],
+            "messages": [[
+                "role": "user",
+                "content": [
+                    ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]],
+                    ["type": "text", "text": """
+                     This photo shows one shelf of a bookcase that holds things other than books. List each \
+                     thing on it from left to right (a vase, a bowl, a clock, a box, a stack of records, a framed \
+                     photograph, a plant; a few books lying among them count as one thing, "books"). For each give \
+                     label (one or two plain words), its horizontal extent x_start and x_end and vertical extent \
+                     y_top and y_bottom as fractions 0–1 of the image (origin top-left), primary_color as hex like \
+                     #1A2B3C, and round (true for vases, bowls, globes, pots; false for boxy things). Leave out \
+                     bookends and the shelf itself. contents says in one to three words what the shelf holds \
+                     (e.g. "Ceramics", "Records", "Photographs and objects"). shelf_left and shelf_right are where \
+                     the shelf itself begins and ends in the image, as fractions of its width; -1 where it runs on \
+                     past the edge of the photo.
+                     """]
+                ]
+            ]]
+        ]
+        let response = try await ClaudeClient().send(body, feature: .scan, timeout: 90)
+        let r = try ClaudeClient.decode(Result.self, from: response)
+        func edge(_ v: Double) -> Double? { v >= 0 && v <= 1 ? v : nil }
+        return SpineScan(books: [], shelfLeft: edge(r.shelfLeft), shelfRight: edge(r.shelfRight),
+                         objects: r.objects, contents: r.contents)
+    }
+}
+
 // MARK: - Natural-language search
 
 /// Searches the catalog with a natural-language question ("books about housing policy in
