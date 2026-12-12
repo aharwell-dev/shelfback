@@ -16,7 +16,7 @@ enum SpineOCR {
     /// reading itself, and full-resolution passes on several shelves at once could take minutes.
     static func recognize(in image: CGImage) async -> [Fragment] {
         await gate.acquire()
-        let small = ImageUtils.scaled(image, maxEdge: 2000)
+        let small = await offMain { ImageUtils.scaled(image, maxEdge: 2000) }
         let found = await withTimeLimit(seconds: 20) { await read(small) }
         await gate.release()
         return found ?? []
@@ -37,6 +37,11 @@ enum SpineOCR {
         }
     }
 
+    /// Vision's text reading blocks its thread for seconds, so it runs on its own queue: on Swift's
+    /// shared task threads, a few of these at once left no thread for anything else in the app.
+    private static let visionQueue = DispatchQueue(label: "shelfmark.spine-ocr", qos: .userInitiated,
+                                                   attributes: .concurrent)
+
     private static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) async -> [Fragment] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
@@ -44,14 +49,16 @@ enum SpineOCR {
         request.minimumTextHeight = 0.01
         let handler = VNImageRequestHandler(cgImage: image, orientation: orientation)
         // Vision ignores task cancellation; cancel the request itself so the time limit can end it.
-        do {
-            try await withTaskCancellationHandler {
-                try handler.perform([request])
-            } onCancel: {
-                request.cancel()
+        let observations: [VNRecognizedTextObservation] = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                visionQueue.async {
+                    do { try handler.perform([request]) } catch { continuation.resume(returning: []); return }
+                    continuation.resume(returning: request.results ?? [])
+                }
             }
-        } catch { return [] }
-        let observations = request.results ?? []
+        } onCancel: {
+            request.cancel()
+        }
         return observations.compactMap { obs in
             guard let candidate = obs.topCandidates(1).first, candidate.confidence > 0.35 else { return nil }
             let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)

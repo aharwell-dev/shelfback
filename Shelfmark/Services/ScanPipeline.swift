@@ -723,8 +723,12 @@ func withTimeLimit<T: Sendable>(seconds: Double, _ work: @escaping @Sendable () 
     }
 }
 
+/// Runs heavy, blocking work (image drawing, encoding) on a system queue rather than on Swift's
+/// small shared pool of task threads, so a busy moment elsewhere can't leave it waiting for a thread.
 func offMain<T: Sendable>(_ work: @escaping () -> T) async -> T {
-    await Task.detached(priority: .userInitiated) { work() }.value
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work()) }
+    }
 }
 
 extension String {
