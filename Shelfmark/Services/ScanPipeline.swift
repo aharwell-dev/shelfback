@@ -420,9 +420,9 @@ final class ScanPipeline {
     nonisolated static func rereadUncertain(_ readings: [SpineReading], in tile: CGImage, claude: ClaudeVisionService,
                                             effort: String, known: [String],
                                             onEvent: @escaping @Sendable (SpineStreamEvent) -> Void) async -> [SpineReading] {
-        func lo(_ r: SpineReading) -> Double { min(r.xStart, r.xEnd).clamped01 }
-        func hi(_ r: SpineReading) -> Double { max(r.xStart, r.xEnd).clamped01 }
-        func quality(_ rs: [SpineReading]) -> Double {
+        @Sendable func lo(_ r: SpineReading) -> Double { min(r.xStart, r.xEnd).clamped01 }
+        @Sendable func hi(_ r: SpineReading) -> Double { max(r.xStart, r.xEnd).clamped01 }
+        @Sendable func quality(_ rs: [SpineReading]) -> Double {
             rs.isEmpty ? 0 : rs.reduce(0) { $0 + ($1.title.isEmpty ? 0 : 0.5) + $1.confidence } / Double(rs.count)
         }
         var sorted = readings.sorted { lo($0) < lo($1) }
@@ -435,28 +435,40 @@ final class ScanPipeline {
         guard !runs.isEmpty else { return readings }
         let chosen = runs.sorted { $0.count > $1.count }.prefix(2).sorted { $0.lowerBound > $1.lowerBound }
 
-        for run in chosen {
-            let x0 = lo(sorted[run.lowerBound]), x1 = sorted[run].map(hi).max() ?? hi(sorted[run.upperBound])
-            let pad = max((x1 - x0) / Double(run.count), 0.02)
-            let cx0 = max(0, x0 - pad), cx1 = min(1, x1 + pad)
-            guard cx1 - cx0 > 0.005,
-                  let crop = ImageUtils.crop(tile, normalized: CGRect(x: cx0, y: 0, width: cx1 - cx0, height: 1)),
-                  let jpeg = ImageUtils.jpegData(ImageUtils.scaled(crop, maxEdge: 2000), quality: 0.85) else { continue }
-            let hints = await SpineOCR.recognize(in: crop).map(\.text)
-            guard let again = try? await claude.readSpines(jpeg: jpeg, ocrHints: hints, effort: effort, known: known,
-                                                           closeUp: true, onEvent: onEvent).books else { continue }
-            let span = cx1 - cx0
-            let mapped = again.map { r -> SpineReading in
-                var r = r
-                r.xStart = cx0 + r.xStart.clamped01 * span
-                r.xEnd = cx0 + r.xEnd.clamped01 * span
-                return r
-            }.filter { r in
-                let mid = (r.xStart + r.xEnd) / 2
-                return mid >= x0 && mid <= x1
+        // The close-ups are read at the same time rather than one after the other.
+        let base = sorted
+        let rereads: [(ClosedRange<Int>, [SpineReading])] = await withTaskGroup(of: (ClosedRange<Int>, [SpineReading])?.self) { group in
+            for run in chosen {
+                group.addTask {
+                    let x0 = lo(base[run.lowerBound]), x1 = base[run].map(hi).max() ?? hi(base[run.upperBound])
+                    let pad = max((x1 - x0) / Double(run.count), 0.02)
+                    let cx0 = max(0, x0 - pad), cx1 = min(1, x1 + pad)
+                    guard cx1 - cx0 > 0.005,
+                          let crop = ImageUtils.crop(tile, normalized: CGRect(x: cx0, y: 0, width: cx1 - cx0, height: 1)),
+                          let jpeg = ImageUtils.jpegData(ImageUtils.scaled(crop, maxEdge: 2000), quality: 0.85) else { return nil }
+                    let hints = await SpineOCR.recognize(in: crop).map(\.text)
+                    guard let again = try? await claude.readSpines(jpeg: jpeg, ocrHints: hints, effort: effort, known: known,
+                                                                   closeUp: true, onEvent: onEvent).books else { return nil }
+                    let span = cx1 - cx0
+                    let mapped = again.map { r -> SpineReading in
+                        var r = r
+                        r.xStart = cx0 + r.xStart.clamped01 * span
+                        r.xEnd = cx0 + r.xEnd.clamped01 * span
+                        return r
+                    }.filter { r in
+                        let mid = (r.xStart + r.xEnd) / 2
+                        return mid >= x0 && mid <= x1
+                    }
+                    guard !mapped.isEmpty, quality(mapped) >= quality(Array(base[run])) else { return nil }
+                    return (run, mapped)
+                }
             }
-            let before = Array(sorted[run])
-            guard !mapped.isEmpty, quality(mapped) >= quality(before) else { continue }
+            var out: [(ClosedRange<Int>, [SpineReading])] = []
+            for await r in group { if let r { out.append(r) } }
+            return out
+        }
+        // Replace from the right, so earlier ranges keep their positions.
+        for (run, mapped) in rereads.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
             sorted.replaceSubrange(run, with: mapped)
         }
         return sorted
