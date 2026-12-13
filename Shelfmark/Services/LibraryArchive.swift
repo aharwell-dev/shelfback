@@ -12,6 +12,8 @@ struct LibraryArchive: Codable {
     var bookcases: [ArchivedBookcase] = []
     /// Rooms and clusters (added in version 2; absent in older files).
     var rooms: [ArchivedRoom]? = nil
+    /// Books kept without a shelf ("Not on shelf"); absent in older files.
+    var notOnShelf: [ArchivedBook]? = nil
 
     struct ArchivedRoom: Codable {
         var name: String
@@ -77,6 +79,9 @@ struct LibraryArchive: Codable {
         var callNumberLocal: Bool?
         var callNumberBasis: String?
         var noLCRecord: Bool?
+        // Not on shelf (absent in older files).
+        var offShelfSince: Date?
+        var lastAddress: String?
     }
 
     var bookCount: Int { bookcases.reduce(0) { $0 + $1.shelves.reduce(0) { $0 + $1.books.count } } }
@@ -103,6 +108,8 @@ struct LibraryArchive: Codable {
                         objects: shelf.objectsJSON.isEmpty ? nil : shelf.objectsJSON)
                 })
         }
+        let loose = try context.fetch(FetchDescriptor<Book>()).filter { $0.shelf == nil }
+        archive.notOnShelf = loose.isEmpty ? nil : loose.map(archived)
         let roomList = try context.fetch(FetchDescriptor<Room>(sortBy: [SortDescriptor(\.sortOrder)]))
         archive.rooms = roomList.map { room in
             ArchivedRoom(name: room.name, sortOrder: room.sortOrder, clusters: room.orderedClusters.map { c in
@@ -131,7 +138,8 @@ struct LibraryArchive: Codable {
             physicalDescription: b.physicalDescription, genresText: b.genresText,
             tableOfContents: b.tableOfContents, catalogNotes: b.catalogNotes, addedEntries: b.addedEntries,
             recordSource: b.recordSource, oclcNumber: b.oclcNumber, callNumberLocal: b.callNumberLocal,
-            callNumberBasis: b.callNumberBasis, noLCRecord: b.noLCRecord)
+            callNumberBasis: b.callNumberBasis, noLCRecord: b.noLCRecord,
+            offShelfSince: b.offShelfSince, lastAddress: b.lastAddress.isEmpty ? nil : b.lastAddress)
     }
 
     func encoded() throws -> Data {
@@ -150,6 +158,28 @@ struct LibraryArchive: Codable {
 
     // MARK: Restoring
 
+    @MainActor
+    private static func book(from r: ArchivedBook) -> Book {
+        let b = Book(title: r.title, authorsText: r.authorsText, spineText: r.spineText,
+                     graphicNotes: r.graphicNotes, colorHex: r.colorHex, accentColorHex: r.accentColorHex,
+                     confidence: r.confidence,
+                     box: CGRect(x: r.boxX0, y: r.boxY0, width: r.boxX1 - r.boxX0, height: r.boxY1 - r.boxY0),
+                     position: r.position)
+        b.publisher = r.publisher; b.year = r.year; b.isbn = r.isbn; b.lccn = r.lccn
+        b.lcCallNumber = r.lcCallNumber; b.lcClass = r.lcClass; b.subjectsText = r.subjectsText
+        b.catalogSource = r.catalogSource; b.catalogStatusRaw = r.catalogStatusRaw; b.notes = r.notes
+        b.subtitle = r.subtitle; b.edition = r.edition; b.publicationPlace = r.publicationPlace
+        b.authorHeading = r.authorHeading; b.callNumberSource = r.callNumberSource
+        b.catalogURL = r.catalogURL; b.verified = r.verified; b.dateAdded = r.dateAdded
+        b.spineTitle = r.spineTitle ?? ""; b.spineAuthors = r.spineAuthors ?? ""
+        b.physicalDescription = r.physicalDescription ?? ""; b.genresText = r.genresText ?? ""
+        b.tableOfContents = r.tableOfContents ?? ""; b.catalogNotes = r.catalogNotes ?? ""
+        b.addedEntries = r.addedEntries ?? ""; b.recordSource = r.recordSource ?? ""
+        b.oclcNumber = r.oclcNumber ?? ""; b.callNumberLocal = r.callNumberLocal ?? false
+        b.callNumberBasis = r.callNumberBasis ?? ""; b.noLCRecord = r.noLCRecord ?? false
+        return b
+    }
+
     /// Adds the archive's bookcases to the library. With `replacing`, the current library is
     /// deleted first; otherwise bookcase codes that clash get a number appended (A → A2).
     @MainActor
@@ -157,6 +187,7 @@ struct LibraryArchive: Codable {
         let existing = try context.fetch(FetchDescriptor<Bookcase>())
         if replacing {
             for bc in existing { context.delete(bc) }
+            for b in try context.fetch(FetchDescriptor<Book>()) where b.shelf == nil { context.delete(b) }
             for r in try context.fetch(FetchDescriptor<Room>()) { context.delete(r) }
             try context.save()
         }
@@ -197,28 +228,18 @@ struct LibraryArchive: Codable {
                     photos[p.order] = photo
                 }
                 for r in s.books {
-                    let b = Book(title: r.title, authorsText: r.authorsText, spineText: r.spineText,
-                                 graphicNotes: r.graphicNotes, colorHex: r.colorHex, accentColorHex: r.accentColorHex,
-                                 confidence: r.confidence,
-                                 box: CGRect(x: r.boxX0, y: r.boxY0, width: r.boxX1 - r.boxX0, height: r.boxY1 - r.boxY0),
-                                 position: r.position)
-                    b.publisher = r.publisher; b.year = r.year; b.isbn = r.isbn; b.lccn = r.lccn
-                    b.lcCallNumber = r.lcCallNumber; b.lcClass = r.lcClass; b.subjectsText = r.subjectsText
-                    b.catalogSource = r.catalogSource; b.catalogStatusRaw = r.catalogStatusRaw; b.notes = r.notes
-                    b.subtitle = r.subtitle; b.edition = r.edition; b.publicationPlace = r.publicationPlace
-                    b.authorHeading = r.authorHeading; b.callNumberSource = r.callNumberSource
-                    b.catalogURL = r.catalogURL; b.verified = r.verified; b.dateAdded = r.dateAdded
-                    b.spineTitle = r.spineTitle ?? ""; b.spineAuthors = r.spineAuthors ?? ""
-                    b.physicalDescription = r.physicalDescription ?? ""; b.genresText = r.genresText ?? ""
-                    b.tableOfContents = r.tableOfContents ?? ""; b.catalogNotes = r.catalogNotes ?? ""
-                    b.addedEntries = r.addedEntries ?? ""; b.recordSource = r.recordSource ?? ""
-                    b.oclcNumber = r.oclcNumber ?? ""; b.callNumberLocal = r.callNumberLocal ?? false
-                    b.callNumberBasis = r.callNumberBasis ?? ""; b.noLCRecord = r.noLCRecord ?? false
+                    let b = Self.book(from: r)
                     b.shelf = shelf
                     if let order = r.photoOrder { b.photo = photos[order] }
                     context.insert(b)
                 }
             }
+        }
+        for r in notOnShelf ?? [] {
+            let b = Self.book(from: r)
+            b.offShelfSince = r.offShelfSince ?? .now
+            b.lastAddress = r.lastAddress ?? ""
+            context.insert(b)
         }
         // Rooms and clusters (files from before version 2 get the default layout instead).
         let existingRooms = try context.fetch(FetchDescriptor<Room>())

@@ -102,6 +102,18 @@ struct ScanJobView: View {
                             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.yellow.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
                     }
+                    let missing = job.mode == .replace ? pipeline.missing : []
+                    if !missing.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("\(missing.count) book\(missing.count == 1 ? "" : "s") from shelf \(job.shelfLabel) not found in this photo",
+                                  systemImage: "tray.and.arrow.down")
+                                .font(.footnote.bold())
+                            Text("Saving moves \(missing.count == 1 ? "it" : "them") to Not on shelf, with \(missing.count == 1 ? "its record" : "their records"): " + missing.prefix(6).map(\.title).joined(separator: "; ") + (missing.count > 6 ? "; …" : ""))
+                                .font(.caption).foregroundStyle(Theme.inkMuted)
+                        }
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
+                    }
                     ForEach(pipeline.warnings, id: \.self) { w in
                         Label(w, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.yellow)
@@ -120,7 +132,8 @@ struct ScanJobView: View {
                         ForEach(Array(segment.books.enumerated()), id: \.element.id) { bIndex, draft in
                             DraftRow(number: offset(before: sIndex) + bIndex + 1, draft: draft,
                                      isSelected: selected == draft.id,
-                                     toggle: { job.pipeline.segments[sIndex].books[bIndex].include.toggle() })
+                                     toggle: { job.pipeline.segments[sIndex].books[bIndex].include.toggle() },
+                                     separate: { job.pipeline.segments[sIndex].books[bIndex].existing = nil })
                                 .onTapGesture {
                                     selected = draft.id
                                     editing = EditTarget(segment: sIndex, book: bIndex)
@@ -597,8 +610,35 @@ private struct DraftRow: View {
     let draft: DraftBook
     let isSelected: Bool
     let toggle: () -> Void
+    /// For a book matched on another shelf: save it as another copy instead of moving that one.
+    var separate: () -> Void = {}
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row
+            if let origin = draft.origin {
+                HStack(spacing: 8) {
+                    switch origin {
+                    case .offShelf(let address):
+                        Label(address.isEmpty ? "Back from Not on shelf" : "Back from Not on shelf · was \(address)",
+                              systemImage: "tray.and.arrow.up")
+                    case .moved(let address):
+                        Label("Moved here from \(address)", systemImage: "arrow.right.square")
+                        Spacer()
+                        Button("It's another copy", action: separate).font(.caption.bold())
+                    }
+                }
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.signal)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+            }
+        }
+        .background(isSelected ? Theme.panelRaised : Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+        .opacity(draft.include ? 1 : 0.5)
+    }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Text("\(number)").font(Theme.mono(12, weight: .bold)).foregroundStyle(Theme.inkMuted).frame(width: 24)
             SpineSwatch(colorHex: draft.colorHex, accentHex: draft.reading.accentColor,
@@ -627,8 +667,6 @@ private struct DraftRow: View {
             .buttonStyle(.plain)
         }
         .padding(10)
-        .background(isSelected ? Theme.panelRaised : Theme.panel, in: RoundedRectangle(cornerRadius: 12))
-        .opacity(draft.include ? 1 : 0.5)
     }
 }
 

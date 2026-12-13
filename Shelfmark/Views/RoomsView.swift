@@ -92,16 +92,18 @@ struct RoomsView: View {
                 Text(c.bookcases.isEmpty ? "The cluster is empty." : "Its bookcases move to \(dest.fullName). No books are deleted.")
             }
         }
-        .confirmationDialog("Delete this bookcase and its books?", isPresented: Binding(get: { deletingCase != nil }, set: { if !$0 { deletingCase = nil } }),
+        .confirmationDialog("Delete this bookcase?", isPresented: Binding(get: { deletingCase != nil }, set: { if !$0 { deletingCase = nil } }),
                             titleVisibility: .visible) {
             Button("Delete bookcase", role: .destructive) {
                 if let bc = deletingCase {
                     if router.highlighted?.shelf?.bookcase == bc { router.highlighted = nil }
+                    // Its books are kept, in "Not on shelf".
+                    for shelf in bc.shelves { for book in shelf.books { book.takeOffShelf() } }
                     context.delete(bc); save()
                 }
             }
         } message: {
-            if let bc = deletingCase { Text("\(bc.code) · \(bc.name) holds \(bc.bookCount) cataloged books. They are removed from the catalog.") }
+            if let bc = deletingCase { Text("\(bc.code) · \(bc.name) holds \(bc.bookCount) cataloged books. They move to Not on shelf, with their records, until you scan them again or delete them.") }
         }
     }
 

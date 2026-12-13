@@ -13,6 +13,8 @@ struct BookDetailView: View {
     @State private var accepting = false
     /// A Library of Congress record found for a book whose call number was assigned locally.
     @State private var pendingLC: CatalogRecord?
+    @State private var otherCopies: [Book] = []
+    @State private var confirmTakeOff = false
 
     var body: some View {
         ScrollView {
@@ -25,14 +27,20 @@ struct BookDetailView: View {
                     identifyPrompt
                 }
 
-                HStack(spacing: 10) {
-                    Button { router.find(book) } label: { Label("Show on shelf", systemImage: "scope") }
-                        .buttonStyle(SignalButtonStyle())
-                    if let shelf = book.shelf {
-                        Button { router.reviewShelf = shelf } label: { Label("Review shelf", systemImage: "checkmark.circle") }
-                            .buttonStyle(SignalButtonStyle(filled: false))
+                if book.isOffShelf {
+                    notOnShelfNote
+                } else {
+                    HStack(spacing: 10) {
+                        Button { router.find(book) } label: { Label("Show on shelf", systemImage: "scope") }
+                            .buttonStyle(SignalButtonStyle())
+                        if let shelf = book.shelf {
+                            Button { router.reviewShelf = shelf } label: { Label("Review shelf", systemImage: "checkmark.circle") }
+                                .buttonStyle(SignalButtonStyle(filled: false))
+                        }
                     }
                 }
+
+                if !otherCopies.isEmpty { copiesSection }
 
                 if let photo = book.photo, let ui = UIImage(data: photo.imageData) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -94,6 +102,12 @@ struct BookDetailView: View {
                         Text("Claude is searching library catalogs and publisher records. This can take a minute.")
                             .font(.caption).foregroundStyle(Theme.inkMuted)
                     }
+                    if !book.isOffShelf {
+                        Button { confirmTakeOff = true } label: {
+                            Label("Move to Not on shelf", systemImage: "tray.and.arrow.down")
+                        }
+                        .buttonStyle(SignalButtonStyle(filled: false))
+                    }
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete from catalog", systemImage: "trash")
                     }
@@ -114,6 +128,19 @@ struct BookDetailView: View {
                 try? context.save()
             }
         }
+        .onAppear { findCopies() }
+        .confirmationDialog("Move this book to Not on shelf?", isPresented: $confirmTakeOff, titleVisibility: .visible) {
+            Button("Move to Not on shelf") {
+                if router.highlighted == book { router.highlighted = nil }
+                let shelf = book.shelf
+                book.takeOffShelf()
+                try? context.save()
+                shelf?.renumberBooks()
+                try? context.save()
+            }
+        } message: {
+            Text("For a book that's lent out or misplaced. It keeps its record, and scanning the shelf where it turns up puts it back.")
+        }
         .confirmationDialog("Delete this book from the catalog?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 deleteBook(book, context: context, router: router)
@@ -122,6 +149,42 @@ struct BookDetailView: View {
         } message: {
             Text("The rest of the shelf is renumbered so addresses stay continuous.")
         }
+    }
+
+    private var notOnShelfNote: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Not on shelf", systemImage: "tray.full").font(.headline)
+            Text(book.lastAddress.isEmpty
+                 ? "This book isn't on any shelf. Scan the shelf where it stands and it will be matched to this record."
+                 : "A scan of \(book.lastAddress) didn't find this book\(book.offShelfSince.map { " on " + $0.formatted(date: .abbreviated, time: .omitted) } ?? ""). Scan the shelf where it now stands and it will be matched to this record, without cataloging it again.")
+                .font(.footnote).foregroundStyle(Theme.inkMuted)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var copiesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Other copies")
+            ForEach(otherCopies) { c in
+                HStack(spacing: 10) {
+                    AddressBadge(address: c.address)
+                    Text(c.isOffShelf ? (c.lastAddress.isEmpty ? "" : "last at \(c.lastAddress)") : c.addressDescription)
+                        .font(.caption).foregroundStyle(Theme.inkMuted).lineLimit(2)
+                    Spacer()
+                    if !c.isOffShelf {
+                        Button { router.find(c) } label: { Image(systemName: "scope") }
+                            .accessibilityLabel("Show the copy at \(c.address)")
+                    }
+                }
+            }
+        }
+    }
+
+    private func findCopies() {
+        let all = (try? context.fetch(FetchDescriptor<Book>())) ?? []
+        otherCopies = CopyKey.others(of: book, in: all)
     }
 
     private var header: some View {

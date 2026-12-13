@@ -60,6 +60,14 @@ final class Router {
     /// The room open in the Library tab (nil on the whole-library map); Scan starts there.
     var currentRoom: Room?
 
+    /// A shelf to open in Scan, ready to photograph again and check for changes.
+    var scanShelf: Shelf?
+
+    func scan(_ shelf: Shelf) {
+        scanShelf = shelf
+        tab = .scan
+    }
+
     func find(_ book: Book) {
         highlighted = book
         tab = .finder
@@ -72,6 +80,7 @@ final class Router {
         reviewShelf = nil
         fullBookcase = nil
         currentRoom = nil
+        scanShelf = nil
     }
 }
 
@@ -139,12 +148,13 @@ func shelfEditBlockedReason(_ shelf: Shelf, queue: ScanQueue, deleting: Bool) ->
     return nil
 }
 
-/// Removes a shelf's books, photos and contents note, keeping the empty shelf.
+/// Empties a shelf, keeping the shelf: its books go to "Not on shelf" with their records,
+/// and its photos and contents note are removed.
 @MainActor
 func clearShelf(_ shelf: Shelf, context: ModelContext, router: Router) {
     if router.highlighted?.shelf == shelf { router.highlighted = nil }
     if router.reviewShelf == shelf { router.reviewShelf = nil }
-    for book in shelf.books { context.delete(book) }
+    for book in shelf.books { book.takeOffShelf() }
     for photo in shelf.photos { context.delete(photo) }
     shelf.contentsNote = ""; shelf.objects = nil
     shelf.lastScanned = nil
@@ -160,6 +170,8 @@ func deleteShelf(_ shelf: Shelf, context: ModelContext, router: Router) {
     let bookcase = shelf.bookcase
     let number = shelf.number
     let others = bookcase?.shelves.filter { $0 != shelf } ?? []
+    // Its books are kept, in "Not on shelf".
+    for book in shelf.books { book.takeOffShelf() }
     context.delete(shelf)
     for s in others where s.number > number { s.number -= 1 }
     if let bookcase { bookcase.shelfCount = max(others.count, 1) }

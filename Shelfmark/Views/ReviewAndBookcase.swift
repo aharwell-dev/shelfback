@@ -356,7 +356,7 @@ struct BookcaseFullView: View {
                                 titleVisibility: .visible, presenting: clearing) { shelf in
                 Button("Clear shelf \(shelf.label)", role: .destructive) { clearShelf(shelf, context: context, router: router) }
             } message: { shelf in
-                Text("Its \(shelf.books.count) books and \(shelf.photos.count) photos are removed from the catalog on every device. The empty shelf stays, ready to scan again.")
+                Text("Its \(shelf.books.count) books move to Not on shelf with their records, and its \(shelf.photos.count) photos are removed. The empty shelf stays, ready to scan again.")
             }
             .confirmationDialog("Delete this shelf?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 titleVisibility: .visible, presenting: deleting) { shelf in
@@ -392,6 +392,7 @@ struct BookcaseFullView: View {
                 Menu {
                     if !books.isEmpty {
                         Button { dismiss(); router.reviewShelf = shelf } label: { Label("Review one by one", systemImage: "checkmark.circle") }
+                        Button { dismiss(); router.scan(shelf) } label: { Label("Check for changes…", systemImage: "arrow.triangle.2.circlepath.camera") }
                     }
                     Button { editingContents = shelf } label: { Label("Shelf holds something else…", systemImage: "square.dashed") }
                     Divider()
@@ -530,7 +531,7 @@ struct ShelfContentsEditor: View {
                 }
                 if !shelf.books.isEmpty {
                     Section {
-                        Toggle("Remove the \(shelf.books.count) cataloged books from this shelf", isOn: $removeBooks)
+                        Toggle("Move the \(shelf.books.count) cataloged books to Not on shelf", isOn: $removeBooks)
                     }
                 }
                 if shelf.holdsNonBooks {
@@ -553,7 +554,7 @@ struct ShelfContentsEditor: View {
                         if removeBooks {
                             for b in shelf.books {
                                 if router.highlighted == b { router.highlighted = nil }
-                                context.delete(b)
+                                b.takeOffShelf()
                             }
                             for p in shelf.photos { context.delete(p) }
                         }

@@ -101,6 +101,10 @@ struct KnownBook: Sendable {
     let title: String
     let authors: String
     let record: CatalogRecord
+    /// Where the book is (or, for one not on a shelf, last was).
+    var address = ""
+    /// `CopyKey` of the book, for matching against the rest of the library.
+    var key = ""
 
     /// The line shown to Claude.
     var line: String { authors.isEmpty ? title : "\(title) — \(authors)" }
@@ -115,17 +119,18 @@ struct KnownBook: Sendable {
 
     /// Pairs scanned spines with the shelf's earlier books: by Claude's `known` number when the
     /// titles agree, otherwise by a close title (and author) match. Each earlier book is used once.
+    static func agrees(_ r: SpineReading, _ k: KnownBook, strict: Bool) -> Bool {
+        guard !r.title.isEmpty else { return false }
+        let t = max(TextMatch.score(r.title, k.title), TextMatch.score(k.title, r.title))
+        guard t >= (strict ? 0.85 : 0.5) else { return false }
+        if strict, let first = r.authors.first, !k.authors.isEmpty {
+            return TextMatch.score(MatchCheck.surname(first), k.authors) > 0.5
+        }
+        return true
+    }
+
     static func match(_ books: inout [DraftBook], to known: [KnownBook], used: inout Set<Int>) {
         guard !known.isEmpty else { return }
-        func agrees(_ r: SpineReading, _ k: KnownBook, strict: Bool) -> Bool {
-            guard !r.title.isEmpty else { return false }
-            let t = max(TextMatch.score(r.title, k.title), TextMatch.score(k.title, r.title))
-            guard t >= (strict ? 0.85 : 0.5) else { return false }
-            if strict, let first = r.authors.first, !k.authors.isEmpty {
-                return TextMatch.score(MatchCheck.surname(first), k.authors) > 0.5
-            }
-            return true
-        }
         for i in books.indices {
             let r = books[i].reading
             var pick: Int?
@@ -138,6 +143,68 @@ struct KnownBook: Sendable {
             used.insert(k)
             books[i].catalog = known[k].record
             books[i].existing = known[k].id
+        }
+    }
+}
+
+/// The rest of the library, for a scan to check before any catalog lookup: books not on a shelf,
+/// and books on other shelves (which may have been moved here).
+struct LibraryPool: Sendable {
+    var offShelf: [KnownBook] = []
+    /// Books on other shelves by `CopyKey`, and by folded surname of the first author.
+    var byKey: [String: KnownBook] = [:]
+    var bySurname: [String: [KnownBook]] = [:]
+
+    var isEmpty: Bool { offShelf.isEmpty && byKey.isEmpty }
+
+    /// Everything in the library except the books on `shelf`.
+    @MainActor
+    static func around(_ shelf: Shelf) -> LibraryPool {
+        var pool = LibraryPool()
+        guard let context = shelf.modelContext,
+              let books = try? context.fetch(FetchDescriptor<Book>()) else { return pool }
+        let here = shelf.persistentModelID
+        for b in books where !b.title.isEmpty && b.shelf?.persistentModelID != here {
+            let k = KnownBook(id: b.persistentModelID, title: b.title, authors: b.authorsText, record: CatalogRecord(book: b),
+                              address: b.shelf == nil ? b.lastAddress : b.address, key: b.copyKey)
+            if b.shelf == nil {
+                pool.offShelf.append(k)
+            } else {
+                if !k.key.isEmpty, pool.byKey[k.key] == nil { pool.byKey[k.key] = k }
+                let surname = CopyKey.fold(b.authorSurname)
+                if !surname.isEmpty { pool.bySurname[surname, default: []].append(k) }
+            }
+        }
+        return pool
+    }
+
+    /// Spines not already matched on their own shelf are checked, first against the books not on a
+    /// shelf (a book back where it belongs), then against books on other shelves (a book moved
+    /// here). A match keeps that book's record, so it isn't looked up or researched again.
+    func match(_ books: inout [DraftBook], used: inout Set<PersistentIdentifier>) {
+        guard !isEmpty else { return }
+        for i in books.indices where books[i].existing == nil {
+            let r = books[i].reading
+            guard !r.title.isEmpty else { continue }
+            let surname = CopyKey.fold(MatchCheck.surname(r.authors.first ?? ""))
+            let key = CopyKey.make(title: r.title, surname: r.authors.first.map(MatchCheck.surname) ?? "")
+            if let k = offShelf.first(where: { !used.contains($0.id) && ((!key.isEmpty && $0.key == key) || KnownBook.agrees(r, $0, strict: true)) }) {
+                used.insert(k.id)
+                books[i].catalog = k.record
+                books[i].existing = k.id
+                books[i].origin = .offShelf(k.address)
+                continue
+            }
+            // A book on another shelf counts only with an author to go on, so that a common title
+            // alone ("Poems", "Selected essays") doesn't pull in an unrelated book.
+            guard !surname.isEmpty else { continue }
+            let candidates = [byKey[key]].compactMap { $0 } + (bySurname[surname] ?? [])
+            if let k = candidates.first(where: { !used.contains($0.id) && ($0.key == key || KnownBook.agrees(r, $0, strict: true)) }) {
+                used.insert(k.id)
+                books[i].catalog = k.record
+                books[i].existing = k.id
+                books[i].origin = .moved(k.address)
+            }
         }
     }
 }

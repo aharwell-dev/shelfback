@@ -37,10 +37,25 @@ struct AddressBadge: View {
     var large = false
 
     var body: some View {
+        if !address.contains("-") {
+            // Not an address: a book that isn't on a shelf.
+            Text(address)
+                .font(Theme.mono(large ? 16 : 11, weight: .bold))
+                .padding(.horizontal, large ? 9 : 5)
+                .padding(.vertical, large ? 8 : 4)
+                .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: large ? 8 : 5))
+                .foregroundStyle(Theme.inkMuted)
+                .fixedSize()
+        } else {
+            badge
+        }
+    }
+
+    private var badge: some View {
         let parts = address.split(separator: "-").map(String.init)
         // The bookcase's own code (room, cluster, case) is everything before shelf and book.
         let caseParts = max(parts.count - 2, 1)
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
                 Text(p)
                     .font(Theme.mono(large ? 22 : 13, weight: .bold))

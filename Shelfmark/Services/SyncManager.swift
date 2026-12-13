@@ -425,7 +425,8 @@ final class SyncManager {
             "physicalDescription": b.physicalDescription, "genresText": b.genresText,
             "tableOfContents": b.tableOfContents, "catalogNotes": b.catalogNotes, "addedEntries": b.addedEntries,
             "recordSource": b.recordSource, "oclcNumber": b.oclcNumber, "callNumberLocal": b.callNumberLocal,
-            "callNumberBasis": b.callNumberBasis, "noLCRecord": b.noLCRecord
+            "callNumberBasis": b.callNumberBasis, "noLCRecord": b.noLCRecord,
+            "offShelfSince": b.offShelfSince.map(ms) ?? 0, "lastAddress": b.lastAddress
         ]
     }
 
@@ -433,7 +434,8 @@ final class SyncManager {
     /// adding them doesn't make every existing book look changed (and overwrite newer web edits).
     private static let optionalBookKeys: Set<String> = [
         "physicalDescription", "genresText", "tableOfContents", "catalogNotes", "addedEntries",
-        "recordSource", "oclcNumber", "callNumberLocal", "callNumberBasis", "noLCRecord"
+        "recordSource", "oclcNumber", "callNumberLocal", "callNumberBasis", "noLCRecord",
+        "offShelfSince", "lastAddress"
     ]
 
     private func ms(_ d: Date) -> Double { (d.timeIntervalSince1970 * 1000).rounded() }
@@ -443,6 +445,7 @@ final class SyncManager {
         for key in optionalBookKeys {
             if let s = data[key] as? String, s.isEmpty { data.removeValue(forKey: key) }
             else if let b = data[key] as? Bool, !b { data.removeValue(forKey: key) }
+            else if let n = data[key] as? Double, n == 0 { data.removeValue(forKey: key) }
         }
         let json = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])) ?? Data()
         return SHA256.hash(data: json).map { String(format: "%02x", $0) }.joined()
@@ -529,8 +532,14 @@ final class SyncManager {
                     n.uid = uid; context.insert(n); books[uid] = n; return n
                 }()
                 applyBook(d, to: x)
-                x.shelf = shelves[str(d, "shelfUid")] ?? x.shelf
-                x.photo = photos[str(d, "photoUid")] ?? x.photo
+                // No shelf: the book is "Not on shelf" (an older record always names one).
+                let shelfUid = str(d, "shelfUid")
+                if shelfUid.isEmpty {
+                    x.shelf = nil; x.photo = nil
+                } else {
+                    x.shelf = shelves[shelfUid] ?? x.shelf
+                    x.photo = photos[str(d, "photoUid")] ?? x.photo
+                }
 
             default:
                 break
@@ -562,6 +571,10 @@ final class SyncManager {
         if let v = d["callNumberBasis"] as? String { b.callNumberBasis = v }
         if let v = d["callNumberLocal"] as? Bool { b.callNumberLocal = v }
         if let v = d["noLCRecord"] as? Bool { b.noLCRecord = v }
+        if let t = (d["offShelfSince"] as? NSNumber)?.doubleValue {
+            b.offShelfSince = t > 0 ? Date(timeIntervalSince1970: t / 1000) : nil
+        }
+        if let v = d["lastAddress"] as? String { b.lastAddress = v }
         b.position = int(d, "position")
         b.boxX0 = dbl(d, "boxX0"); b.boxX1 = dbl(d, "boxX1"); b.boxY0 = dbl(d, "boxY0"); b.boxY1 = dbl(d, "boxY1")
         if let t = (d["dateAdded"] as? NSNumber)?.doubleValue, t > 0 { b.dateAdded = Date(timeIntervalSince1970: t / 1000) }

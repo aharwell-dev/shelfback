@@ -21,7 +21,18 @@ struct DraftBook: Identifiable, Hashable {
     var include = true
     /// On a rescan, the book already on the shelf that this spine is. Saving keeps that book and its
     /// record, and only moves it to its place in the new photo.
-    var existing: PersistentIdentifier?
+    var existing: PersistentIdentifier? {
+        didSet { if existing == nil { origin = nil } }
+    }
+    /// Where an existing book found by this scan came from, when it wasn't on this shelf.
+    var origin: Origin?
+
+    enum Origin: Hashable {
+        /// Back from "Not on shelf"; its last address.
+        case offShelf(String)
+        /// On another shelf until now; that shelf's address for it.
+        case moved(String)
+    }
 
     init(reading: SpineReading, box: CGRect) {
         self.reading = reading
@@ -83,6 +94,8 @@ enum SaveMode: String, CaseIterable, Identifiable {
     case replace = "Replace shelf"
     case append = "Add to right end"
     var id: String { rawValue }
+    /// Shown in the Scan screen's picker (the raw value is kept for queued scans saved earlier).
+    var label: String { self == .replace ? "Check for changes" : "Add to right end" }
 }
 
 /// Live state of one section of a shelf photo while Claude reads it.
@@ -165,6 +178,8 @@ final class ScanPipeline {
     var known: [KnownBook] = []
     /// The user said this shelf holds objects, not books: one cheap look, no spines or catalog.
     var objectsOnly = false
+    /// The rest of the library, checked before any catalog lookup (set when the scan is queued).
+    var pool = LibraryPool()
     /// Whether this scan reads spine text on the device first (a Settings choice, fixed at start).
     private(set) var readsTextOnDevice = AppSettings.readTextOnDevice
 
@@ -250,9 +265,11 @@ final class ScanPipeline {
 
             // Shared across photos, so overlapping photos can't both claim the same earlier book.
             var usedKnown = Set<Int>()
+            var usedPool = Set<PersistentIdentifier>()
             for (s, (image, fromVideo)) in images.enumerated() {
                 var matched = Self.mergeOverlaps(perSegment[s].books)
                 KnownBook.match(&matched, to: known, used: &usedKnown)
+                pool.match(&matched, used: &usedPool)
                 let merged = matched
                 let (colored, jpeg) = await offMain { () -> ([DraftBook], Data?) in
                     var books = merged
@@ -271,7 +288,13 @@ final class ScanPipeline {
             log("Found \(allBooks.count) spines")
             if allBooks.isEmpty && !allObjects.isEmpty { log("Found \(allObjects.count) objects and no books") }
             let kept = allBooks.filter { $0.existing != nil }.count
-            if kept > 0 { log("\(kept) were already cataloged on this shelf; their records are kept") }
+            let back = allBooks.filter { if case .offShelf? = $0.origin { return true }; return false }.count
+            let moved = allBooks.filter { if case .moved? = $0.origin { return true }; return false }.count
+            let stayed = kept - back - moved
+            if stayed > 0 { log("\(stayed) were already cataloged on this shelf; their records are kept") }
+            if back > 0 { log("\(back) matched books in Not on shelf; their records are kept") }
+            if moved > 0 { log("\(moved) look like books moved from other shelves; their records are kept") }
+            if !missing.isEmpty { log("\(missing.count) earlier books weren't found again; saving moves them to Not on shelf") }
 
             try await catalogAll()
             stage = .review
@@ -609,11 +632,25 @@ final class ScanPipeline {
         if mode == .replace || shelf.contentsNote.isEmpty { shelf.contentsNote = objectContents }
     }
 
+    /// Books on the shelf before this scan that it didn't find again (replace mode only).
+    var missing: [KnownBook] {
+        let found = Set(allBooks.compactMap(\.existing))
+        return known.filter { !found.contains($0.id) }
+    }
+
     func save(to shelf: Shelf, mode: SaveMode, context: ModelContext) {
+        func fetchBook(_ id: PersistentIdentifier) -> Book? {
+            let d = FetchDescriptor<Book>(predicate: #Predicate { $0.persistentModelID == id })
+            return (try? context.fetch(d))?.first
+        }
         // Earlier books that this scan found again are kept, with their records, and moved.
         let keptIDs = Set(segments.flatMap(\.books).filter(\.include).compactMap(\.existing))
+        // Shelves that books were moved from, renumbered at the end.
+        var leftShelves: [PersistentIdentifier: Shelf] = [:]
         if mode == .replace {
-            for book in shelf.books where !keptIDs.contains(book.persistentModelID) { context.delete(book) }
+            // Books no longer on the shelf aren't deleted: they go to "Not on shelf", where a later
+            // scan can find them again or they can be deleted for good.
+            for book in shelf.books where !keptIDs.contains(book.persistentModelID) { book.takeOffShelf() }
             for photo in shelf.photos { context.delete(photo) }
         }
         var order = (mode == .append ? (shelf.photos.map(\.order).max() ?? -1) : -1) + 1
@@ -630,12 +667,25 @@ final class ScanPipeline {
 
             for draft in segment.books where draft.include {
                 let r = draft.reading
-                if mode == .replace, let id = draft.existing, let book = context.model(for: id) as? Book, book.shelf == shelf {
-                    book.boxX0 = draft.box.minX; book.boxX1 = draft.box.maxX
-                    book.boxY0 = draft.box.minY; book.boxY1 = draft.box.maxY
-                    book.photo = photo
-                    if let measured = draft.measuredColorHex { book.colorHex = measured }
-                    continue
+                if let id = draft.existing, let book = fetchBook(id), !book.isDeleted {
+                    // On this shelf already; back from Not on shelf (unless another scan has since
+                    // placed it); or moved here from another shelf.
+                    let usable: Bool
+                    switch draft.origin {
+                    case nil: usable = mode == .replace && book.shelf == shelf
+                    case .offShelf?: usable = book.shelf == nil
+                    // (Or since taken off that shelf by its own rescan: it is here now.)
+                    case .moved?: usable = book.shelf != shelf
+                    }
+                    if usable {
+                        if let old = book.shelf, old != shelf { leftShelves[old.persistentModelID] = old }
+                        if book.shelf != shelf { book.place(on: shelf) }
+                        book.boxX0 = draft.box.minX; book.boxX1 = draft.box.maxX
+                        book.boxY0 = draft.box.minY; book.boxY1 = draft.box.maxY
+                        book.photo = photo
+                        if let measured = draft.measuredColorHex { book.colorHex = measured }
+                        continue
+                    }
                 }
                 let book = Book(title: draft.displayTitle == "Unidentified spine" ? "" : draft.displayTitle,
                                 authorsText: draft.displayAuthors,
@@ -654,9 +704,10 @@ final class ScanPipeline {
         }
         saveObjects(to: shelf, mode: mode)
         shelf.lastScanned = .now
-        // Save first so deleted books (replace mode) are gone from `shelf.books` before renumbering.
+        // Save first so books taken off (replace mode) are gone from `shelf.books` before renumbering.
         try? context.save()
         shelf.renumberBooks()
+        for old in leftShelves.values { old.renumberBooks() }
         try? context.save()
     }
 }

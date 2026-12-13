@@ -142,7 +142,9 @@ struct ScanView: View {
                 }
                 if selectedShelf == nil { selectedShelf = selectedCase?.orderedShelves.first }
                 if router.tab == .scan { ShelfCameraEngine.shared.warmUp() }
+                openRequestedShelf()
             }
+            .onChange(of: router.scanShelf) { _, _ in openRequestedShelf() }
             // Keep the camera ready only while Scan is showing.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && router.tab == .scan { ShelfCameraEngine.shared.warmUp() }
@@ -185,6 +187,19 @@ struct ScanView: View {
     private var newCasePreset: Cluster? { activeCluster ?? activeRoom?.orderedClusters.first }
 
     /// Chooses a room, keeping the current cluster and bookcase when they are in it.
+    /// "Check for changes" from a shelf's menu: open that shelf, set to check its books.
+    private func openRequestedShelf() {
+        guard let shelf = router.scanShelf else { return }
+        router.scanShelf = nil
+        guard shelf.modelContext != nil, !shelf.isDeleted, let bc = shelf.bookcase else { return }
+        if let room = bc.cluster?.room { scanRoom = room }
+        scanCluster = bc.cluster
+        selectedCase = bc
+        selectedShelf = shelf
+        saveMode = .replace
+        shelfKind = .books
+    }
+
     private func choose(room: Room) {
         scanRoom = room
         let keep = selectedCase?.cluster.flatMap { $0.room == room ? $0 : nil }
@@ -297,11 +312,11 @@ struct ScanView: View {
             }
             if !shelf.books.isEmpty {
                 Picker("When saving", selection: $saveMode) {
-                    ForEach(SaveMode.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(SaveMode.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 Text(saveMode == .replace
-                     ? "Shelf \(shelf.label) has \(shelf.books.count) books. A new scan will replace them."
+                     ? "Shelf \(shelf.label) has \(shelf.books.count) books. A new photo is checked against them: books found again keep their records, books moved here from other shelves or back from Not on shelf are matched without cataloging, and books no longer there move to Not on shelf."
                      : "New books will be added after the \(shelf.books.count) already on shelf \(shelf.label). Use this to scan a long shelf in sections, left to right.")
                     .font(.footnote).foregroundStyle(Theme.inkMuted)
             }

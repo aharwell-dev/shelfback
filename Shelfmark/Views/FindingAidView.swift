@@ -24,6 +24,8 @@ struct FindingAidView: View {
     enum Mode: String, CaseIterable, Identifiable { case plan = "Elevation", photo = "Photo"; var id: String { rawValue } }
 
     private var target: Book? { router.highlighted }
+    /// Other copies of the target book, lit up with it (worked out when the target changes).
+    @State private var copies: [Book] = []
     private let minZoom: CGFloat = 0.3
     private let maxZoom: CGFloat = 6
     private var effectiveZoom: CGFloat { clampZoom(zoom) }
@@ -41,7 +43,9 @@ struct FindingAidView: View {
             VStack(spacing: 0) {
                 searchBar
                 if !matches.isEmpty && !query.isEmpty { resultsStrip }
-                if let target { TargetCard(book: target) { router.highlighted = nil } }
+                if let target {
+                    TargetCard(book: target, copies: copies, show: { select($0) }) { router.highlighted = nil }
+                }
                 Picker("View", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -59,6 +63,9 @@ struct FindingAidView: View {
                 }
             }
             .background(Theme.ground)
+            .onChange(of: router.highlighted, initial: true) { _, t in
+                copies = t.map { CopyKey.others(of: $0, in: books).filter { !$0.isOffShelf } } ?? []
+            }
             .navigationTitle("Finder")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $inspected) { book in
@@ -195,6 +202,7 @@ struct FindingAidView: View {
 
     private func roomHeader(_ room: Room, z: CGFloat) -> some View {
         let hot = target?.shelf?.bookcase?.cluster?.room == room
+            || copies.contains { $0.shelf?.bookcase?.cluster?.room == room }
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(room.name).font(Theme.display(30 * min(z, 1.6)))
                 .foregroundStyle(hot ? Theme.signal : Theme.ink)
@@ -205,7 +213,9 @@ struct FindingAidView: View {
     }
 
     private func elevation(_ bc: Bookcase, z: CGFloat) -> some View {
-        BookcaseElevation(bookcase: bc, target: target, zoom: z) { inspected = $0 }
+        BookcaseElevation(bookcase: bc, target: target,
+                          copies: Set(copies.filter { $0.shelf?.bookcase == bc }.map(\.persistentModelID)),
+                          zoom: z) { inspected = $0 }
             .background {
                 if target?.shelf?.bookcase == bc {
                     GeometryReader { g in
@@ -246,10 +256,37 @@ struct FindingAidView: View {
 
 private struct TargetCard: View {
     let book: Book
+    var copies: [Book] = []
+    var show: (Book) -> Void = { _ in }
     let clear: () -> Void
     @Environment(Router.self) private var router
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            card
+            if !copies.isEmpty {
+                // Every copy is lit up on the elevation; tap one to go to it.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("\(copies.count + 1) copies").font(Theme.mono(10, weight: .bold)).foregroundStyle(Theme.signal)
+                        ForEach(copies) { c in
+                            Button { show(c) } label: { AddressBadge(address: c.address) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Show the copy at \(c.address)")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.signalSoft, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.signal.opacity(0.6)))
+        .padding(.horizontal)
+        .padding(.top, 8)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private var card: some View {
         HStack(spacing: 12) {
             SpineSwatch(colorHex: book.colorHex, accentHex: book.accentColorHex, title: book.shortTitle,
                         width: 14, height: 54, minFont: 3)
@@ -269,12 +306,6 @@ private struct TargetCard: View {
             Button(action: clear) { Image(systemName: "xmark").font(.caption.weight(.bold)).padding(6) }
                 .foregroundStyle(Theme.inkMuted)
         }
-        .padding(12)
-        .background(Theme.signalSoft, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.signal.opacity(0.6)))
-        .padding(.horizontal)
-        .padding(.top, 8)
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 
@@ -285,13 +316,15 @@ private struct TargetCard: View {
 struct BookcaseElevation: View {
     let bookcase: Bookcase
     let target: Book?
+    /// Other copies of the target on this bookcase, lit up with it.
+    var copies: Set<PersistentIdentifier> = []
     let zoom: CGFloat
     let onTap: (Book) -> Void
     @Environment(Router.self) private var router
 
     private var caseWidth: CGFloat { 280 * zoom }
     private var containsTarget: Bool { target?.shelf?.bookcase == bookcase }
-    private var dimmed: Bool { target != nil && !containsTarget }
+    private var dimmed: Bool { target != nil && !containsTarget && copies.isEmpty }
 
     var body: some View {
         // Books sit where they are in the shelf photos; every shelf of the case is drawn the same height.
@@ -376,17 +409,19 @@ struct BookcaseElevation: View {
 
     private func spine(_ book: Book, size: CGSize) -> some View {
         let isTarget = target == book
-        let othersDim = target != nil && !isTarget
+        let isCopy = copies.contains(book.persistentModelID)
+        let othersDim = target != nil && !isTarget && !isCopy
 
         return SpineSwatch(colorHex: book.colorHex, accentHex: book.accentColorHex,
                            title: book.shortTitle, author: zoom > 1.8 ? book.authorSurname : "",
                            width: size.width, height: size.height, minFont: 3)
             .saturation(othersDim ? 0.15 : 1)
             .opacity(othersDim ? 0.45 : 1)
-            .overlay { if isTarget { PulseRing() } }
+            .overlay { if isTarget { PulseRing() } else if isCopy { Rectangle().stroke(Theme.signal, lineWidth: 2) } }
             .overlay(alignment: .top) { if isTarget { LocationFlag(book: book).offset(y: -58) } }
             .scaleEffect(isTarget ? 1.12 : 1, anchor: .bottom)
-            .shadow(color: isTarget ? Theme.signal.opacity(0.9) : .clear, radius: isTarget ? 10 : 0)
+            .shadow(color: isTarget ? Theme.signal.opacity(0.9) : isCopy ? Theme.signal.opacity(0.5) : .clear,
+                    radius: isTarget ? 10 : isCopy ? 6 : 0)
             .zIndex(isTarget ? 2 : 0)
             .contentShape(Rectangle())
             .onTapGesture { onTap(book) }

@@ -166,11 +166,11 @@ const photoOf = (b) => state.records.photo[b.photoUid];
 
 function address(b) {
   const s = shelfOf(b), c = caseOf(s);
-  return s && c ? `${c.code}-${s.number}-${String(b.position ?? 0).padStart(2, "0")}` : "—";
+  return s && c ? `${c.code}-${s.number}-${String(b.position ?? 0).padStart(2, "0")}` : (b.shelfUid ? "—" : "Not on shelf");
 }
 function describe(b) {
   const s = shelfOf(b), c = caseOf(s);
-  if (!s || !c) return "Not yet shelved";
+  if (!s || !c) return b.lastAddress ? `Not on shelf · last at ${b.lastAddress}` : "Not on a shelf";
   const room = roomOfCase(c)?.name || c.room;
   return `${c.name}${room ? ` in ${room}` : ""}, shelf ${s.number} from the top, book ${b.position} from the left`;
 }
@@ -359,6 +359,7 @@ const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // The bookcase's own code (room, cluster, case) is everything before shelf and book.
 const badge = (a, lg) => {
+  if (!String(a).includes("-")) return `<span class="badge${lg ? " lg" : ""}"><span>${esc(a)}</span></span>`;
   const parts = String(a).split("-"), n = Math.max(parts.length - 2, 1);
   return `<span class="badge${lg ? " lg" : ""}">${parts.map((p, i) => `<span class="${i < n ? "loc" : ""}${i < n - 1 ? " join" : ""}">${esc(p)}</span>`).join("")}</span>`;
 };
@@ -605,7 +606,7 @@ function viewCatalog(main) {
         <div class="stat"><b>${books().filter((b) => b.verified).length}</b><span class="label">confirmed</span></div>
       </div>
       <div class="row-controls">
-        <div class="seg">${[["call", "Call no."], ["title", "Title"], ["author", "Author"], ["location", "Location"], ["recent", "Recent"], ["unconfirmed", "Unconfirmed"]]
+        <div class="seg">${[["call", "Call no."], ["title", "Title"], ["author", "Author"], ["location", "Location"], ["recent", "Recent"], ["unconfirmed", "Unconfirmed"], ["offshelf", `Not on shelf (${books().filter((b) => !b.shelfUid).length})`]]
           .map(([k, l]) => `<button data-sort="${k}" class="${c.sort === k ? "on" : ""}">${l}</button>`).join("")}</div>
         <div class="spacer"></div>
         <div class="seg"><button data-layout="list" class="${c.layout === "list" ? "on" : ""}">List</button><button data-layout="spines" class="${c.layout === "spines" ? "on" : ""}">Spines</button></div>
@@ -635,8 +636,11 @@ function keywordResults() {
     location: (a, b) => loc(a).localeCompare(loc(b)),
     recent: (a, b) => (b.dateAdded || 0) - (a.dateAdded || 0),
     unconfirmed: (a, b) => loc(a).localeCompare(loc(b)),
+    offshelf: (a, b) => (b.offShelfSince || 0) - (a.offShelfSince || 0),
   };
   if (c.sort === "unconfirmed") list = list.filter((b) => !b.verified);
+  // Books a rescan didn't find again, kept with their records until found or deleted.
+  if (c.sort === "offshelf") list = list.filter((b) => !b.shelfUid);
   return list.sort(sorts[c.sort] || sorts.call);
 }
 

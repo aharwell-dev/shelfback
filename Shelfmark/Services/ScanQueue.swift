@@ -39,6 +39,8 @@ final class ScanJob: Identifiable {
         pipeline.objectsOnly = kind == .objects
         // A rescan that replaces the shelf can keep the books it finds again.
         if mode == .replace { pipeline.known = KnownBook.onShelf(shelf) }
+        // Books not on a shelf, or on other shelves, can turn up here: check them before cataloging.
+        if kind == .books { pipeline.pool = LibraryPool.around(shelf) }
     }
 
     var isRunning: Bool { task != nil && !pipeline.stage.isFinished }

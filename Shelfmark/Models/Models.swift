@@ -277,6 +277,12 @@ final class Book {
     var shelf: Shelf?
     var photo: ShelfPhoto?
 
+    /// When a rescan stopped finding this book on its shelf (or it was taken off by hand). A book
+    /// without a shelf is "Not on shelf": kept, with its record, until it turns up again or is deleted.
+    var offShelfSince: Date?
+    /// The address the book last had, kept while it is not on a shelf.
+    var lastAddress: String = ""
+
     var dateAdded: Date
 
     init(title: String, authorsText: String, spineText: String, graphicNotes: String,
@@ -316,16 +322,41 @@ final class Book {
 
     /// The shelf address, e.g. "LIV-A-2-3-07": bookcase LIV-A-2, third shelf from the top, seventh book from the left.
     var address: String {
-        guard let shelf else { return "Unshelved" }
+        guard let shelf else { return "Not on shelf" }
         return "\(shelf.bookcase?.code ?? "?")-\(shelf.number)-\(String(format: "%02d", position))"
     }
 
     /// A spoken-style version of the address for the finding aid.
     var addressDescription: String {
-        guard let shelf, let bookcase = shelf.bookcase else { return "Not yet shelved" }
+        guard let shelf, let bookcase = shelf.bookcase else {
+            return lastAddress.isEmpty ? "Not on a shelf" : "Not on shelf · last at \(lastAddress)"
+        }
         let room = bookcase.roomName.isEmpty ? "" : " in \(bookcase.roomName)"
         return "\(bookcase.name)\(room), shelf \(shelf.number) from the top, book \(position) from the left"
     }
+
+    var isOffShelf: Bool { shelf == nil }
+
+    /// Takes the book off its shelf into "Not on shelf", remembering where it was.
+    /// The caller renumbers the shelf it left.
+    func takeOffShelf() {
+        guard shelf != nil else { return }
+        lastAddress = address
+        shelf = nil
+        photo = nil
+        offShelfSince = .now
+    }
+
+    /// Puts the book on a shelf (back from "Not on shelf", or moved from another shelf).
+    func place(on newShelf: Shelf) {
+        shelf = newShelf
+        offShelfSince = nil
+        lastAddress = ""
+    }
+
+    /// What copies of the same book share: the title without subtitle or leading article and the
+    /// first author's surname, folded. Empty for an unidentified book.
+    var copyKey: String { CopyKey.make(title: title, surname: authorSurname) }
 
     /// A compact title for spine drawings: drops a leading article and any subtitle.
     var shortTitle: String { Book.abbreviate(title) }
@@ -638,5 +669,43 @@ struct BookcaseLayout {
     func shelfSize(fitting size: CGSize) -> CGSize {
         let w = min(size.width, size.height / heightRatio)
         return CGSize(width: w, height: w * heightRatio)
+    }
+}
+
+
+// MARK: - Copies
+
+/// Matching key for copies of one book, from a title and an author's surname.
+enum CopyKey {
+    static func make(title: String, surname: String) -> String {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return "" }
+        return fold(Book.abbreviate(title)) + "|" + fold(surname)
+    }
+
+    /// Lowercase, accents removed, anything but letters and digits as one space.
+    static func fold(_ s: String) -> String {
+        s.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    /// Copies among `books`, by key; only keys held by more than one book.
+    @MainActor
+    static func groups(_ books: [Book]) -> [String: [Book]] {
+        var all: [String: [Book]] = [:]
+        for b in books {
+            let k = b.copyKey
+            if !k.isEmpty { all[k, default: []].append(b) }
+        }
+        return all.filter { $0.value.count > 1 }
+    }
+
+    /// The other copies of `book` among `books`.
+    @MainActor
+    static func others(of book: Book, in books: [Book]) -> [Book] {
+        let k = book.copyKey
+        guard !k.isEmpty else { return [] }
+        return books.filter { $0 != book && $0.copyKey == k }
     }
 }

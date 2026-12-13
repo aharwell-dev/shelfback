@@ -20,6 +20,9 @@ struct CatalogView: View {
     @State private var pendingDelete: Book?
     @State private var newLibrary = false
     @State private var managingLibraries = false
+    /// Copies of the same book, by `CopyKey`, and each copy's key; worked out when the catalog changes.
+    @State private var copyGroups: [String: [Book]] = [:]
+    @State private var copyKeyOf: [PersistentIdentifier: String] = [:]
 
     enum SortOrder: String, CaseIterable, Identifiable {
         case callNumber = "Call no.", title = "Title", author = "Author", location = "Location", recent = "Recent"
@@ -72,12 +75,16 @@ struct CatalogView: View {
                                 askResults
                             } else {
                                 StatsStrip(books: books, bookcases: bookcases)
+                                let offShelf = books.filter(\.isOffShelf).count
+                                if offShelf > 0 { notOnShelfLink(offShelf) }
                                 controls
                                 // Filtered and sorted once per redraw.
                                 let shown = results
                                 if layout == .list {
+                                    // Copies of one book share a row, which lists where each copy is.
+                                    let rows = oneRowPerBook(shown)
                                     LazyVStack(spacing: 10) {
-                                        ForEach(shown) { book in row(book) }
+                                        ForEach(rows) { book in row(book, copies: copyKeyOf[book.persistentModelID].flatMap { copyGroups[$0] }) }
                                     }
                                 } else {
                                     SpineWall(books: shown)
@@ -102,6 +109,7 @@ struct CatalogView: View {
                 LibraryMenuItems(libraries: libraries, creating: $newLibrary, managing: $managingLibraries)
             }
             .navigationDestination(for: Book.self) { BookDetailView(book: $0) }
+            .task(id: books.count) { findCopies() }
             .navigationDestination(isPresented: $managingLibraries) { LibrariesView() }
             .newLibraryPrompt(isPresented: $newLibrary)
             .toolbar {
@@ -133,10 +141,49 @@ struct CatalogView: View {
         }
     }
 
-    private func row(_ book: Book, reason: String? = nil) -> some View {
+    /// The first copy of each book stands for all its copies.
+    private func oneRowPerBook(_ list: [Book]) -> [Book] {
+        var seen = Set<String>()
+        return list.filter { b in
+            guard let k = copyKeyOf[b.persistentModelID] else { return true }
+            return seen.insert(k).inserted
+        }
+    }
+
+    private func findCopies() {
+        copyGroups = CopyKey.groups(books)
+        var keys: [PersistentIdentifier: String] = [:]
+        for (k, group) in copyGroups { for b in group { keys[b.persistentModelID] = k } }
+        copyKeyOf = keys
+    }
+
+    private func notOnShelfLink(_ count: Int) -> some View {
+        NavigationLink { NotOnShelfView() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.full").font(.title3).foregroundStyle(Theme.signal)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Not on shelf · \(count)").font(.subheadline.weight(.bold))
+                    Text("Books a scan didn't find again, kept with their records")
+                        .font(.caption).foregroundStyle(Theme.inkMuted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.inkMuted)
+            }
+            .padding(12)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ book: Book, reason: String? = nil, copies: [Book]? = nil) -> some View {
         NavigationLink(value: book) {
             VStack(alignment: .leading, spacing: 0) {
                 BookRow(book: book, query: query)
+                if let copies, copies.count > 1 {
+                    Label("\(copies.count) copies · " + copies.map(\.address).joined(separator: " · "), systemImage: "square.on.square")
+                        .font(Theme.mono(10)).foregroundStyle(Theme.signal)
+                        .padding(.horizontal, 14).padding(.top, -4).padding(.bottom, 8)
+                }
                 if let reason {
                     Text(reason).font(.caption).foregroundStyle(Theme.inkMuted)
                         .padding(.horizontal, 14).padding(.top, -4).padding(.bottom, 8)
@@ -369,5 +416,103 @@ private struct EmptyCatalog: View {
                 .buttonStyle(SignalButtonStyle())
                 .padding(.horizontal, 40)
         }
+    }
+}
+
+
+// MARK: - Not on shelf
+
+/// Books that a scan didn't find again on their shelf, or that were taken off by hand. They keep
+/// their records: a later scan that finds one puts it back without cataloging it again. A book
+/// that has left the library (sold, given away, deaccessioned) is deleted from here.
+struct NotOnShelfView: View {
+    @Query private var books: [Book]
+    @Environment(\.modelContext) private var context
+    @Environment(Router.self) private var router
+    @State private var deleting: Book?
+    @State private var removingMoved = false
+
+    var body: some View {
+        let loose = books.filter(\.isOffShelf)
+            .sorted { ($0.offShelfSince ?? .distantPast) > ($1.offShelfSince ?? .distantPast) }
+        let groups = CopyKey.groups(books)
+        // A loose book with a copy now on a shelf was most likely moved there (the copy is the new
+        // record a scan made before this one was missed).
+        let movedTo: [PersistentIdentifier: Book] = Dictionary(uniqueKeysWithValues: loose.compactMap { b in
+            groups[b.copyKey]?.first { !$0.isOffShelf }.map { (b.persistentModelID, $0) }
+        })
+        List {
+            Section {
+                Text("When a rescan doesn't find a book on its shelf, the book moves here with its record. Scanning the shelf where it now stands puts it back without cataloging it again. Delete a book here when it has left the library: sold, given away or deaccessioned.")
+                    .font(.footnote).foregroundStyle(Theme.inkMuted)
+            }
+            if !movedTo.isEmpty {
+                Section {
+                    Button(role: .destructive) { removingMoved = true } label: {
+                        Label("Remove \(movedTo.count) now recorded on other shelves", systemImage: "square.on.square")
+                    }
+                } footer: {
+                    Text("These have a copy on a shelf with the same title and author, most likely the same book scanned in its new place before it was missed here.")
+                }
+            }
+            Section("\(loose.count) book\(loose.count == 1 ? "" : "s")") {
+                if loose.isEmpty {
+                    Text("Every book is on a shelf.").foregroundStyle(Theme.inkMuted)
+                }
+                ForEach(loose) { b in
+                    NavigationLink(value: b) {
+                        HStack(spacing: 12) {
+                            SpineSwatch(colorHex: b.colorHex, accentHex: b.accentColorHex, title: b.shortTitle,
+                                        width: 10, height: 44, minFont: 3)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(b.title.isEmpty ? "Unidentified spine" : b.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                if !b.authorsText.isEmpty {
+                                    Text(b.authorsText).font(.caption).foregroundStyle(Theme.inkMuted).lineLimit(1)
+                                }
+                                Text(since(b)).font(Theme.mono(10)).foregroundStyle(Theme.inkMuted)
+                                if let copy = movedTo[b.persistentModelID] {
+                                    Text("A copy is now at \(copy.address)").font(Theme.mono(10)).foregroundStyle(Theme.signal)
+                                }
+                            }
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { deleting = b } label: { Label("Delete", systemImage: "trash") }
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) { deleting = b } label: { Label("Delete — left the library", systemImage: "trash") }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
+        .navigationTitle("Not on shelf")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Delete “\(deleting?.title ?? "")”?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete record", role: .destructive) {
+                if let b = deleting { deleteBook(b, context: context, router: router) }
+                deleting = nil
+            }
+        } message: {
+            Text("For a book that has been sold, given away or deaccessioned. Its record is removed from the catalog.")
+        }
+        .confirmationDialog("Remove \(movedTo.count) books now recorded on other shelves?", isPresented: $removingMoved,
+                            titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                for b in loose where movedTo[b.persistentModelID] != nil { deleteBook(b, context: context, router: router) }
+            }
+        } message: {
+            Text("Each copy on a shelf is kept.")
+        }
+    }
+
+    private func since(_ b: Book) -> String {
+        var parts: [String] = []
+        if !b.lastAddress.isEmpty { parts.append("Last at \(b.lastAddress)") }
+        if let d = b.offShelfSince { parts.append("since " + d.formatted(date: .abbreviated, time: .omitted)) }
+        return parts.isEmpty ? "No shelf" : parts.joined(separator: " · ")
     }
 }
