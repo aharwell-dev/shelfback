@@ -632,9 +632,10 @@ final class ScanPipeline {
         if mode == .replace || shelf.contentsNote.isEmpty { shelf.contentsNote = objectContents }
     }
 
-    /// Books on the shelf before this scan that it didn't find again (replace mode only).
+    /// Books on the shelf before this scan that it didn't find again, or whose spine was left out
+    /// (replace mode only): saving takes these off the shelf.
     var missing: [KnownBook] {
-        let found = Set(allBooks.compactMap(\.existing))
+        let found = Set(allBooks.filter(\.include).compactMap(\.existing))
         return known.filter { !found.contains($0.id) }
     }
 
@@ -674,8 +675,10 @@ final class ScanPipeline {
                     switch draft.origin {
                     case nil: usable = mode == .replace && book.shelf == shelf
                     case .offShelf?: usable = book.shelf == nil
-                    // (Or since taken off that shelf by its own rescan: it is here now.)
-                    case .moved?: usable = book.shelf != shelf
+                    // Still on the shelf it was matched on (not since moved by another saved scan), or
+                    // taken off that shelf by its own rescan in the meantime: it is here now.
+                    case .moved(let from)?:
+                        usable = book.shelf != shelf && (book.shelf.map { from.hasPrefix($0.label + "-") } ?? true)
                     }
                     if usable {
                         if let old = book.shelf, old != shelf { leftShelves[old.persistentModelID] = old }

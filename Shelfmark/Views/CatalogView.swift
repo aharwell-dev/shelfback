@@ -193,8 +193,8 @@ struct CatalogView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { router.find(book) } label: { Label("Show on shelf", systemImage: "scope") }
             if let shelf = book.shelf {
+                Button { router.find(book) } label: { Label("Show on shelf", systemImage: "scope") }
                 Button { router.reviewShelf = shelf } label: { Label("Review shelf", systemImage: "checkmark.circle") }
             }
             Button(role: .destructive) { pendingDelete = book } label: { Label("Delete", systemImage: "trash") }

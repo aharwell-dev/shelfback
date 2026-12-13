@@ -1074,14 +1074,19 @@ function viewBookcase(main, uid) {
           ${k || photos || sh.contentsNote ? `<button class="btn ghost small" data-act="clear-shelf" data-shelf="${esc(sh.uid)}">Clear</button>` : ""}
           <button class="btn ghost small" style="color:var(--red)" data-act="delete-shelf" data-shelf="${esc(sh.uid)}">Delete</button></span></div>`;
       }).join("")}
-      <p class="muted" style="font-size:13px;margin-top:10px">Clear removes a shelf's books and photos and keeps the shelf. Delete removes the shelf; the shelves below move up one number.</p></div></div>`;
+      <p class="muted" style="font-size:13px;margin-top:10px">Clear moves a shelf's books to Not on shelf, removes its photos and keeps the shelf. Delete removes the shelf; the shelves below move up one number.</p></div></div>`;
   const cv = makeCanvas($("#canvas"), $("#stage"), { min: 0.1, max: 4 });
   requestAnimationFrame(() => cv.fit(false));
 }
 
-/** Removes a shelf's books, photos and contents note, keeping the empty shelf. */
+/** Moves a book to "Not on shelf": kept with its record, remembering where it was. */
+function takeOffShelf(b) {
+  update("book", b.uid, { lastAddress: address(b), shelfUid: "", photoUid: "", offShelfSince: Date.now() });
+}
+
+/** Empties a shelf, keeping the shelf: its books go to Not on shelf; photos and contents note are removed. */
 function clearShelfRecords(shelf) {
-  booksOn(shelf).forEach((b) => removeRecord("book", b.uid));
+  booksOn(shelf).forEach(takeOffShelf);
   all("photo").filter((p) => p.shelfUid === shelf.uid).forEach((p) => removeRecord("photo", p.uid));
   update("shelf", shelf.uid, { contentsNote: "", lastScanned: null });
 }
@@ -1089,7 +1094,7 @@ function clearShelfRecords(shelf) {
 function confirmClearShelf(uid) {
   const sh = state.records.shelf[uid]; if (!sh) return;
   const bc = caseOf(sh), k = booksOn(sh).length;
-  modal(`<h3>Clear shelf ${esc(bc?.code)}-${sh.number}?</h3><p class="muted" style="margin-top:6px">Its ${k} book${k === 1 ? "" : "s"} and photos are removed from the catalog on every device. The empty shelf stays, ready to scan again.</p>
+  modal(`<h3>Clear shelf ${esc(bc?.code)}-${sh.number}?</h3><p class="muted" style="margin-top:6px">Its ${k} book${k === 1 ? "" : "s"} move${k === 1 ? "s" : ""} to Not on shelf with their records, and its photos are removed. The empty shelf stays, ready to scan again.</p>
     <div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="go">Clear shelf</button></div>`, (m, close) => {
     m.querySelector("#go").addEventListener("click", () => { clearShelfRecords(sh); close(); toast(`Shelf ${bc?.code}-${sh.number} cleared`); });
   });
@@ -1104,13 +1109,13 @@ function confirmDeleteShelf(uid) {
       <div class="foot"><button class="btn" data-close>OK</button></div>`);
   }
   const k = booksOn(sh).length, below = shelves.filter((x) => x.number > sh.number).length;
-  const msg = (k ? `Its ${k} book${k === 1 ? "" : "s"} and photos are removed from the catalog on every device.` : "The shelf is empty.")
+  const msg = (k ? `Its ${k} book${k === 1 ? "" : "s"} move${k === 1 ? "s" : ""} to Not on shelf with their records, and its photos are removed.` : "The shelf is empty.")
     + (below ? ` The ${below} shelf${below === 1 ? "" : "s"} below move up one number, so their books' addresses change (${bc.code}-${sh.number + 1}-01 becomes ${bc.code}-${sh.number}-01).` : "");
   modal(`<h3>Delete shelf ${esc(bc.code)}-${sh.number}?</h3><p class="muted" style="margin-top:6px">${esc(msg)}</p>
     <div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="go">Delete shelf</button></div>`, (m, close) => {
     m.querySelector("#go").addEventListener("click", () => {
       const n = sh.number;
-      booksOn(sh).forEach((b) => removeRecord("book", b.uid));
+      booksOn(sh).forEach(takeOffShelf);
       all("photo").filter((p) => p.shelfUid === sh.uid).forEach((p) => removeRecord("photo", p.uid));
       removeRecord("shelf", sh.uid);
       shelves.filter((x) => x.number > n).forEach((x) => update("shelf", x.uid, { number: x.number - 1 }));

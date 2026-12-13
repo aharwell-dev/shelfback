@@ -186,7 +186,6 @@ struct ScanView: View {
     /// A bookcase added here goes into the chosen cluster.
     private var newCasePreset: Cluster? { activeCluster ?? activeRoom?.orderedClusters.first }
 
-    /// Chooses a room, keeping the current cluster and bookcase when they are in it.
     /// "Check for changes" from a shelf's menu: open that shelf, set to check its books.
     private func openRequestedShelf() {
         guard let shelf = router.scanShelf else { return }
@@ -200,6 +199,7 @@ struct ScanView: View {
         shelfKind = .books
     }
 
+    /// Chooses a room, keeping the current cluster and bookcase when they are in it.
     private func choose(room: Room) {
         scanRoom = room
         let keep = selectedCase?.cluster.flatMap { $0.room == room ? $0 : nil }

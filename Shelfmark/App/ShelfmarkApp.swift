@@ -65,6 +65,9 @@ final class Router {
 
     func scan(_ shelf: Shelf) {
         scanShelf = shelf
+        // Scan follows `currentRoom` when its tab opens; point it at this shelf's room so that
+        // doesn't pick another room's bookcase over the requested shelf.
+        if let room = shelf.bookcase?.cluster?.room { currentRoom = room }
         tab = .scan
     }
 

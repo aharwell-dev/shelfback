@@ -691,7 +691,6 @@ enum CopyKey {
     }
 
     /// Copies among `books`, by key; only keys held by more than one book.
-    @MainActor
     static func groups(_ books: [Book]) -> [String: [Book]] {
         var all: [String: [Book]] = [:]
         for b in books {
@@ -702,7 +701,6 @@ enum CopyKey {
     }
 
     /// The other copies of `book` among `books`.
-    @MainActor
     static func others(of book: Book, in books: [Book]) -> [Book] {
         let k = book.copyKey
         guard !k.isEmpty else { return [] }
