@@ -14,7 +14,7 @@ import { verifyIdentityToken, refreshTokenFor, revoke } from "./apple.js";
 export const APPLE_WEB_CLIENT_ID = process.env.APPLE_WEB_CLIENT_ID || "";
 export const appleWebConfigured = () => !!(APPLE_WEB_CLIENT_ID && (process.env.PUBLIC_URL || "").startsWith("https://"));
 
-const RP_NAME = "Shelfmark";
+const RP_NAME = "Shelfback";
 const err = (status, message) => Object.assign(new Error(message), { status });
 
 /** The site passkeys belong to: PUBLIC_URL when set, else the address the browser used. */
@@ -125,8 +125,8 @@ export function accountRoutes(readJSON) {
       const existing = store.userPasskeys(user.id);
       const options = await generateRegistrationOptions({
         rpName: RP_NAME, rpID,
-        userName: user.email || user.name || "Shelfmark account",
-        userDisplayName: user.name || user.email || "Shelfmark",
+        userName: user.email || user.name || "Shelfback account",
+        userDisplayName: user.name || user.email || "Shelfback",
         userID: new TextEncoder().encode(user.id),
         attestationType: "none",
         excludeCredentials: existing.map((p) => ({ id: p.id })),
@@ -161,7 +161,7 @@ export function accountRoutes(readJSON) {
       const ch = store.takeChallenge(challengeId);
       if (!ch) throw err(400, "That request has expired. Try again.");
       const key = store.getPasskey(response?.id);
-      if (!key) throw err(401, "This passkey isn't registered with this Shelfmark server.");
+      if (!key) throw err(401, "This passkey isn't registered with this Shelfback server.");
       const { rpID, origin } = relyingParty(req);
       const v = await verifyAuthenticationResponse({
         response, expectedChallenge: ch.challenge, expectedOrigin: origin, expectedRPID: rpID,

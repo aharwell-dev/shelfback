@@ -408,7 +408,7 @@ private struct EmptyCatalog: View {
                 }
             }
             Text("Your shelves, indexed.").font(Theme.display(34))
-            Text("Photograph a shelf, or pan along it with video. Shelfmark reads every spine, finds the Library of Congress record, and remembers exactly where each book lives.")
+            Text("Photograph a shelf, or pan along it with video. Shelfback reads every spine, finds the Library of Congress record, and remembers exactly where each book lives.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.inkMuted)
                 .padding(.horizontal, 30)

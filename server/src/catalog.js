@@ -3,7 +3,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { researchBook } from "./claude.js";
 
-const UA = { "User-Agent": "Shelfmark/0.2 (personal library cataloging app)" };
+const UA = { "User-Agent": "Shelfback/0.2 (personal library cataloging app)" };
 
 // MARK: LC conventions
 

@@ -1,4 +1,4 @@
-/* Shelfmark web companion — the same graphic language as the iPhone app:
+/* Shelfback web companion — the same graphic language as the iPhone app:
    near-black ground, one signal orange, condensed heavy headings, monospaced addresses. */
 :root {
   --ground: #0E0E10; --panel: #1C1C20; --raised: #29292E; --line: rgba(255,255,255,.12);

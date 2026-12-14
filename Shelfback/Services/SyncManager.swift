@@ -3,7 +3,7 @@ import SwiftData
 import CryptoKit
 import UIKit
 
-/// Keeps the catalog in step with a Shelfmark server, which the web companion reads and edits.
+/// Keeps the catalog in step with a Shelfback server, which the web companion reads and edits.
 ///
 /// How it works: every record (bookcase, shelf, photo, book) has a stable `uid`. On each sync the
 /// app serializes every record and compares it with a fingerprint of what the server last had;
@@ -158,7 +158,7 @@ final class SyncManager {
     struct ServerError: LocalizedError { let message: String; var errorDescription: String? { message } }
 
     /// Connects a library just made on this iPhone to a library already on the server (one restored
-    /// from a Shelfmark account). Its records download on its first sync.
+    /// from a Shelfback account). Its records download on its first sync.
     static func adopt(libraryID id: String, server: String, token: String, serverLibraryID: String, name: String) {
         let defaults = UserDefaults.standard
         defaults.set(normalize(server), forKey: key("syncServerURL", id))
@@ -182,7 +182,7 @@ final class SyncManager {
     }
 
     /// Creates a library on the server for this iPhone and uploads the whole catalog. When this
-    /// iPhone is signed in to a Shelfmark account on the same server, the library joins the account.
+    /// iPhone is signed in to a Shelfback account on the same server, the library joins the account.
     func connect(server: String, signupCode: String, name: String, context: ModelContext) async throws {
         let lib = libraryID
         let gen = generation

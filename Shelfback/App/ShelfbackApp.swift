@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 @main
-struct ShelfmarkApp: App {
+struct ShelfbackApp: App {
     @State private var router = Router()
     @State private var queue = ScanQueue()
 

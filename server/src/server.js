@@ -1,4 +1,4 @@
-// Shelfmark server: syncs the iPhone catalog, serves the web companion, and runs catalog lookups
+// Shelfback server: syncs the iPhone catalog, serves the web companion, and runs catalog lookups
 // and Claude features on behalf of the browser.
 import http from "node:http";
 import fs from "node:fs";
@@ -87,7 +87,7 @@ const routes = [
   // The iPhone creates a library and receives its device token.
   ["POST", /^\/api\/libraries$/, async (req) => {
     const body = await readJSON(req);
-    // An iPhone signed in to a Shelfmark account needs no signup code, and the library joins the account.
+    // An iPhone signed in to a Shelfback account needs no signup code, and the library joins the account.
     const user = store.authenticateSession((req.headers.authorization || "").replace(/^Bearer /, ""));
     if (!user && SIGNUP_CODE && body.signupCode !== SIGNUP_CODE) throw Object.assign(new Error("That signup code isn't right."), { status: 403 });
     const { id, token } = store.createLibrary(String(body.name || "My library").slice(0, 120));
@@ -204,7 +204,7 @@ const routes = [
     const [body, type, ext] = format === "mrc" ? [Buffer.from(toISO2709(books.map((b) => buildRecord(b, { now })))), "application/marc", "mrc"]
       : format === "marcxml" ? [Buffer.from(toMARCXML(books.map((b) => buildRecord(b, { now }))), "utf8"), "application/marcxml+xml; charset=utf-8", "xml"]
       : [Buffer.from(toMODS(books), "utf8"), "application/mods+xml; charset=utf-8", "mods.xml"];
-    send(res, 200, body, { "Content-Type": type, "Content-Disposition": `attachment; filename="shelfmark-${date}.${ext}"`,
+    send(res, 200, body, { "Content-Type": type, "Content-Disposition": `attachment; filename="shelfback-${date}.${ext}"`,
                            "Access-Control-Expose-Headers": "Content-Disposition" });
     return undefined;
   }],
@@ -276,6 +276,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Shelfmark server on http://localhost:${PORT}  (data: ${store.DATA_DIR})`);
+  console.log(`Shelfback server on http://localhost:${PORT}  (data: ${store.DATA_DIR})`);
   if (!claudeAvailable()) console.log("Note: ANTHROPIC_API_KEY is not set; AI search, cover reading and online research are off.");
 });

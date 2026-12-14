@@ -39,7 +39,7 @@ enum SpineOCR {
 
     /// Vision's text reading blocks its thread for seconds, so it runs on its own queue: on Swift's
     /// shared task threads, a few of these at once left no thread for anything else in the app.
-    private static let visionQueue = DispatchQueue(label: "shelfmark.spine-ocr", qos: .userInitiated,
+    private static let visionQueue = DispatchQueue(label: "shelfback.spine-ocr", qos: .userInitiated,
                                                    attributes: .concurrent)
 
     private static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) async -> [Fragment] {

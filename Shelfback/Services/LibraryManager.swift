@@ -41,7 +41,7 @@ enum LibraryStorage {
     }
 
     static func storeURL(for id: String) -> URL {
-        id == LibraryInfo.defaultID ? defaultStoreURL : folder(for: id).appendingPathComponent("Shelfmark.store")
+        id == LibraryInfo.defaultID ? defaultStoreURL : folder(for: id).appendingPathComponent("Shelfmark.store")   // file name from the earlier app name; kept so libraries still open
     }
 
     static func makeContainer(for id: String) throws -> ModelContainer {

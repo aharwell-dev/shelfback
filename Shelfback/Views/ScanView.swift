@@ -112,7 +112,7 @@ struct ScanView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Shelfmark needs the camera to photograph shelves. Turn on Camera for Shelfmark in Settings, or use Library to pick existing photos.")
+                Text("Shelfback needs the camera to photograph shelves. Turn on Camera for Shelfback in Settings, or use Library to pick existing photos.")
             }
             .overlay(alignment: .top) {
                 if let toast {
@@ -395,7 +395,7 @@ struct ScanView: View {
         }
     }
 
-    /// Opens Shelfmark's own camera, which is already running while Scan is open, so the
+    /// Opens Shelfback's own camera, which is already running while Scan is open, so the
     /// picture appears at once.
     @MainActor private func presentCamera() {
         ShelfCameraEngine.shared.warmUp()

@@ -1,4 +1,4 @@
-// Storage for the Shelfmark server: one SQLite file plus a folder of shelf photographs.
+// Storage for the Shelfback server: one SQLite file plus a folder of shelf photographs.
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 export const DATA_DIR = process.env.DATA_DIR || path.resolve("data");
 fs.mkdirSync(path.join(DATA_DIR, "photos"), { recursive: true });
 
+// The file keeps the app's earlier name so an existing server's data still opens.
 export const db = new DatabaseSync(path.join(DATA_DIR, "shelfmark.db"));
 db.exec(`
   PRAGMA journal_mode = WAL;

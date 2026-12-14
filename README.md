@@ -1,6 +1,6 @@
-# Shelfmark
+# Shelfback
 
-An iPhone app that catalogs a home library from photographs. Point the camera at a shelf, or pan along it with video. Shelfmark reads every spine, identifies each book from its lettering, colors, and graphic design, looks up the Library of Congress record, and gives every book a shelf address. Searching the catalog brings up a visual finding aid: an elevation drawing of every bookcase in the collection, with the book you want lit up in place.
+An iPhone app that catalogs a home library from photographs. Point the camera at a shelf, or pan along it with video. Shelfback reads every spine, identifies each book from its lettering, colors, and graphic design, looks up the Library of Congress record, and gives every book a shelf address. Searching the catalog brings up a visual finding aid: an elevation drawing of every bookcase in the collection, with the book you want lit up in place.
 
 ## How it works
 
@@ -30,7 +30,7 @@ You need a Mac with Xcode 15 or later and an iPhone running iOS 17 or later.
    ```
 3. Open the project:
    ```bash
-   open Shelfmark.xcodeproj
+   open Shelfback.xcodeproj
    ```
 4. In the target's **Signing & Capabilities** tab, choose your team. A free Apple ID works for installing on your own phone.
 5. Plug in the iPhone, select it as the run destination, and press Run.
@@ -40,7 +40,7 @@ The camera does not work in the Simulator. To test there, use **Library** and pi
 
 ## Web companion
 
-`server/` contains the Shelfmark server and web companion: a website where you can search the catalog (by keyword or by asking in your own words), use the visual finding aid, confirm books in review mode, and correct records, from any browser.
+`server/` contains the Shelfback server and web companion: a website where you can search the catalog (by keyword or by asking in your own words), use the visual finding aid, confirm books in review mode, and correct records, from any browser.
 
 The iPhone app connects to it under **Settings › Web companion** and from then on syncs automatically, in both directions. The same screen gives you a six-digit code (or a link) to sign a browser in. See [server/README.md](server/README.md) for running the server on a Mac or hosting it permanently.
 

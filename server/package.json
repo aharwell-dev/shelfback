@@ -1,8 +1,8 @@
 {
-  "name": "shelfmark-server",
+  "name": "shelfback-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Shelfmark web companion and sync server",
+  "description": "Shelfback web companion and sync server",
   "type": "module",
   "engines": {
     "node": ">=22.5"

@@ -27,7 +27,7 @@ export function parse053(text) {
 
 async function defaultFetch(url, { redirect = "follow" } = {}) {
   try {
-    const res = await fetch(url, { redirect, headers: { "User-Agent": "Shelfmark/0.2 (personal library cataloging app)" }, signal: AbortSignal.timeout(15000) });
+    const res = await fetch(url, { redirect, headers: { "User-Agent": "Shelfback/0.2 (personal library cataloging app)" }, signal: AbortSignal.timeout(15000) });
     return { status: res.status, headers: res.headers, text: res.ok ? await res.text() : "" };
   } catch { return null; }
 }

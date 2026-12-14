@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shelfmark's graphic language: near-black ground, a single signal orange for "here it is",
+/// Shelfback's graphic language: near-black ground, a single signal orange for "here it is",
 /// heavy condensed headings, and monospaced shelf addresses and call numbers.
 enum Theme {
     static let ground = Color(red: 0.055, green: 0.055, blue: 0.063)

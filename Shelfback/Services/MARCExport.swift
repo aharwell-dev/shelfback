@@ -1,6 +1,6 @@
 import Foundation
 
-// RDA/MARC records for Shelfmark books: the LC cutter table, call-number pieces, MARC 21 (ISO 2709
+// RDA/MARC records for Shelfback books: the LC cutter table, call-number pieces, MARC 21 (ISO 2709
 // and MARCXML), MODS and a tagged text display, and locally assigned call numbers. The rules match
 // the server's marc.js line for line, so the iPhone and the web companion produce identical records.
 
@@ -666,7 +666,7 @@ enum MARCExport {
 
     // MARK: Files
 
-    /// Writes the books in shelf order to a temporary file named shelfmark-<date>.<ext>.
+    /// Writes the books in shelf order to a temporary file named shelfback-<date>.<ext>.
     static func write(_ books: [BookSnapshot], format: Format, now: Date = Date()) -> URL? {
         let sorted = books.sorted { LCCallNumber.sortKey($0.lcCallNumber) < LCCallNumber.sortKey($1.lcCallNumber) }
         let data: Data
@@ -677,7 +677,7 @@ enum MARCExport {
         }
         let date = String(stamp(now).prefix(8))
         let day = "\(date.prefix(4))-\(date.dropFirst(4).prefix(2))-\(date.suffix(2))"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("shelfmark-\(day).\(format.fileExtension)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("shelfback-\(day).\(format.fileExtension)")
         do { try data.write(to: url, options: .atomic); return url } catch { return nil }
     }
 }

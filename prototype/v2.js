@@ -1,4 +1,4 @@
-/* Shelfmark prototype v2 — screens matching the current app.
+/* Shelfback prototype v2 — screens matching the current app.
    Loaded after the original script; redefines a few functions and adds new screens. */
 
 (function addStyles(){
@@ -367,7 +367,7 @@ function settingsV2(){
       <div style="padding:11px 0">Export library to a file</div><div style="padding:11px 0;border-top:1px solid var(--line)">Import a library file</div></div>
     <div class="label" style="margin:22px 4px 8px">iCloud backup</div>
     <div class="card" style="padding:4px 14px;font-size:15px">
-      <div style="padding:11px 0;display:flex;justify-content:space-between"><span>Folder</span><span class="muted">Shelfmark</span></div>
+      <div style="padding:11px 0;display:flex;justify-content:space-between"><span>Folder</span><span class="muted">Shelfback</span></div>
       <div style="padding:11px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center"><span>Back up automatically (daily)</span><div style="width:50px;height:30px;border-radius:15px;background:#34c759;position:relative"><i style="position:absolute;right:2px;top:2px;width:26px;height:26px;border-radius:50%;background:#fff"></i></div></div>
       <div style="padding:11px 0;border-top:1px solid var(--line);color:var(--signal)">Back up now</div>
       <div style="padding:11px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between"><span>Last backup</span><span class="muted">Dec 7, 2026, 9:14 PM</span></div></div>

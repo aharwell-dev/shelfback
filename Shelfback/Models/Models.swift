@@ -9,7 +9,7 @@ import CoreGraphics
 /// forms the first part of every book's shelf address.
 @Model
 final class Bookcase {
-    /// Stable identifier shared with the Shelfmark server (assigned on first sync).
+    /// Stable identifier shared with the Shelfback server (assigned on first sync).
     var uid: String = ""
     var name: String
     var code: String

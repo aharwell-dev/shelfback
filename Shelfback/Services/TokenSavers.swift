@@ -363,7 +363,7 @@ enum LCAuthority {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
-        config.httpAdditionalHeaders = ["User-Agent": "Shelfmark/0.2 (personal library cataloging app)"]
+        config.httpAdditionalHeaders = ["User-Agent": "Shelfback/0.2 (personal library cataloging app)"]
         return URLSession(configuration: config)
     }()
 
@@ -525,7 +525,7 @@ enum HathiTrust {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
-        config.httpAdditionalHeaders = ["User-Agent": "Shelfmark/0.2 (personal library cataloging app)"]
+        config.httpAdditionalHeaders = ["User-Agent": "Shelfback/0.2 (personal library cataloging app)"]
         return URLSession(configuration: config)
     }()
 

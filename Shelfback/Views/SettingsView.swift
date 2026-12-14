@@ -249,7 +249,7 @@ struct SettingsView: View {
                 } header: {
                     Text("iCloud backup")
                 } footer: {
-                    Text("Pick or create a folder in iCloud Drive (for example iCloud Drive › Shelfmark). Backups are saved there and sync to your other devices; each library is backed up separately and its ten most recent backups are kept. To restore, use Import a library file and choose a backup.")
+                    Text("Pick or create a folder in iCloud Drive (for example iCloud Drive › Shelfback). Backups are saved there and sync to your other devices; each library is backed up separately and its ten most recent backups are kept. To restore, use Import a library file and choose a backup.")
                 }
 
                 AccountSection()
@@ -258,7 +258,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     NavigationLink { AboutView() } label: {
-                        LabeledContent("About Shelfmark", value: "Version \(AboutView.version)")
+                        LabeledContent("About Shelfback", value: "Version \(AboutView.version)")
                     }
                     LabeledContent("Books", value: "\(bookCount)")
                         .onAppear { bookCount = (try? context.fetchCount(FetchDescriptor<Book>())) ?? 0 }
@@ -271,7 +271,7 @@ struct SettingsView: View {
             .background(Theme.ground)
             .navigationTitle("Settings")
             .fileExporter(isPresented: $showExporter, document: exportDoc, contentType: .json,
-                          defaultFilename: "Shelfmark Library (\(BackupManager.fileSafe(libraries.current.name))) \(Date().formatted(.iso8601.year().month().day()))") { result in
+                          defaultFilename: "Shelfback Library (\(BackupManager.fileSafe(libraries.current.name))) \(Date().formatted(.iso8601.year().month().day()))") { result in
                 if case .failure(let e) = result { message = "Export failed: \(e.localizedDescription)" }
             }
             // One importer serves both jobs (SwiftUI honors only one fileImporter per view).
@@ -287,7 +287,7 @@ struct SettingsView: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     do { pendingImport = try LibraryArchive.decode(Data(contentsOf: url)) }
-                    catch { message = "That file isn't a Shelfmark library." }
+                    catch { message = "That file isn't a Shelfback library." }
                 case .failure(let e):
                     message = e.localizedDescription
                 }
@@ -300,7 +300,7 @@ struct SettingsView: View {
             } message: {
                 Text("Adding keeps your current bookcases; clashing bookcase codes get a number added. Replacing deletes the current library first.")
             }
-            .alert("Shelfmark", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .alert("Shelfback", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK") { message = nil }
             } message: { Text(message ?? "") }
         }
@@ -596,14 +596,14 @@ enum CatalogExport {
                     b.recordSource, b.oclcNumber, local, b.callNumberBasis, noLC]
             lines.append(row.map(esc).joined(separator: ","))
         }
-        let fileName = libraryName.isEmpty ? "Shelfmark-catalog.csv" : "Shelfmark catalog (\(BackupManager.fileSafe(libraryName))).csv"
+        let fileName = libraryName.isEmpty ? "Shelfback-catalog.csv" : "Shelfback catalog (\(BackupManager.fileSafe(libraryName))).csv"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url }
         catch { return nil }
     }
 }
 
-/// Signing in to a Shelfmark account with Apple, the account's libraries, signing a browser in to
+/// Signing in to a Shelfback account with Apple, the account's libraries, signing a browser in to
 /// all of them, and deleting the account.
 struct AccountSection: View {
     @Environment(LibraryManager.self) private var libraryManager
@@ -668,7 +668,7 @@ struct AccountSection: View {
                 Button("Sign out") { confirmSignOut = true }
                 Button("Delete account", role: .destructive) { confirmDelete = true }
             } else {
-                TextField("Server, e.g. https://shelfmark.example.com", text: $server)
+                TextField("Server, e.g. https://shelfback.app", text: $server)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 SignInWithAppleButton(.signIn) { request in
                     nonce = AccountManager.makeNonce()
@@ -710,12 +710,12 @@ struct AccountSection: View {
             await account.checkAppleCredential()
             await account.refresh()
         }
-        .confirmationDialog("Sign out of your Shelfmark account?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("Sign out of your Shelfback account?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await account.signOut(); signIn = nil } }
         } message: {
             Text("Your libraries stay on this iPhone and keep syncing with the web companion.")
         }
-        .confirmationDialog("Delete your Shelfmark account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete your Shelfback account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete account and its libraries on the server", role: .destructive) { delete(libraries: true) }
             Button("Delete account only", role: .destructive) { delete(libraries: false) }
         } message: {
@@ -763,7 +763,7 @@ struct AccountSection: View {
     }
 }
 
-/// Pairs this iPhone with a Shelfmark server so the catalog can be searched and edited on the web.
+/// Pairs this iPhone with a Shelfback server so the catalog can be searched and edited on the web.
 struct WebCompanionSection: View {
     @Environment(\.modelContext) private var context
     @Environment(LibraryManager.self) private var libraries
@@ -835,7 +835,7 @@ struct WebCompanionSection: View {
         } footer: {
             Text(sync.isConnected
                  ? "Your catalog syncs with the server automatically: when the app opens, after every change, and every minute while it's in use. Confirmations and corrections made on the web appear here on the next sync."
-                 : "Connect to a Shelfmark server to search, confirm and correct your catalog in a web browser. See the server's README for how to run one.")
+                 : "Connect to a Shelfback server to search, confirm and correct your catalog in a web browser. See the server's README for how to run one.")
         }
         .onAppear {
             // A library not yet connected is offered the server another library uses, and its own name.
@@ -968,7 +968,7 @@ struct AboutView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Shelfmark").font(Theme.display(34))
+                    Text("Shelfback").font(Theme.display(34))
                     Text("A finding aid for a home library").font(.callout).foregroundStyle(Theme.inkMuted)
                     Text("Version \(Self.version)").font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
                 }
@@ -979,7 +979,7 @@ struct AboutView: View {
             }
             Section("Copyright") {
                 Text("© 2026\(Self.year > 2026 ? "–\(Self.year)" : "") Andrei Harwell. All rights reserved.")
-                Text("Shelfmark, its iPhone app, web companion and server software are the work of Andrei Harwell and may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you.")
+                Text("Shelfback, its iPhone app, web companion and server software are the work of Andrei Harwell and may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you.")
                     .font(.footnote).foregroundStyle(Theme.inkMuted)
             }
             Section("Credits") {

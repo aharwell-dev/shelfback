@@ -10,7 +10,7 @@ final class ShelfCameraEngine: NSObject, @unchecked Sendable {
 
     let session = AVCaptureSession()
     /// All session work happens here, off the main thread.
-    private let queue = DispatchQueue(label: "shelfmark.camera")
+    private let queue = DispatchQueue(label: "shelfback.camera")
     private let photoOutput = AVCapturePhotoOutput()
     private var configured = false
     private(set) var device: AVCaptureDevice?

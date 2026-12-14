@@ -1,4 +1,4 @@
-// RDA/MARC records for Shelfmark books: the LC cutter table, call-number pieces, and MARC 21
+// RDA/MARC records for Shelfback books: the LC cutter table, call-number pieces, and MARC 21
 // (ISO 2709 and MARCXML), MODS and a tagged text display. No dependencies, so the web companion
 // loads this same file (served as /marc.js) and both sides produce identical records.
 

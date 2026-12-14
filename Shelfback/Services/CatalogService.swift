@@ -137,7 +137,7 @@ struct CatalogService {
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
-        config.httpAdditionalHeaders = ["User-Agent": "Shelfmark/0.2 (personal library cataloging app)"]
+        config.httpAdditionalHeaders = ["User-Agent": "Shelfback/0.2 (personal library cataloging app)"]
         return URLSession(configuration: config)
     }()
 

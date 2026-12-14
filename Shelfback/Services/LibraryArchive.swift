@@ -3,10 +3,10 @@ import SwiftData
 import UniformTypeIdentifiers
 
 /// A complete, portable copy of the library: bookcases, shelves, shelf photographs and every
-/// book record. Saved as JSON (photos embedded), so a backup can be read back into Shelfmark
+/// book record. Saved as JSON (photos embedded), so a backup can be read back into Shelfback
 /// on this or another iPhone.
 struct LibraryArchive: Codable {
-    var format = "shelfmark-library"
+    var format = "shelfback-library"
     var version = 2
     var exportedAt = Date()
     var bookcases: [ArchivedBookcase] = []
@@ -159,7 +159,8 @@ struct LibraryArchive: Codable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let archive = try decoder.decode(LibraryArchive.self, from: data)
-        guard archive.format == "shelfmark-library" else { throw CocoaError(.fileReadCorruptFile) }
+        // Backups made before the app was renamed say "shelfmark-library".
+        guard ["shelfback-library", "shelfmark-library"].contains(archive.format) else { throw CocoaError(.fileReadCorruptFile) }
         return archive
     }
 
@@ -291,7 +292,9 @@ enum BackupManager {
     private static let bookmarkKey = "backupFolderBookmark"
     private static let lastBackupKey = "lastBackupDate"
     private static let autoKey = "autoBackup"
-    private static let prefix = "Shelfmark Backup "
+    private static let prefix = "Shelfback Backup "
+    /// The prefix of backups made before the app was renamed, still recognized and pruned.
+    private static let legacyPrefix = "Shelfmark Backup "
     private static let stampFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -326,8 +329,8 @@ enum BackupManager {
         return cleaned.isEmpty ? "Library" : cleaned
     }
 
-    /// The first library keeps the original names ("Shelfmark Backup 2026-12-11 0930.json"); others
-    /// add their name and a few characters of their id ("Shelfmark Backup (Studio · a1b2) 2026-12-11 0930.json").
+    /// The first library keeps the original names ("Shelfback Backup 2026-12-11 0930.json"); others
+    /// add their name and a few characters of their id ("Shelfback Backup (Studio · a1b2) 2026-12-11 0930.json").
     static func filePrefix(for library: LibraryInfo) -> String {
         library.isDefault ? prefix : "\(prefix)(\(fileSafe(library.name)) · \(library.shortID)) "
     }
@@ -335,8 +338,8 @@ enum BackupManager {
     /// Whether a file in the backup folder is one of this library's backups. Matched on the id,
     /// so renaming a library doesn't lose track of its earlier backups.
     static func isBackup(_ fileName: String, of library: LibraryInfo) -> Bool {
-        guard fileName.hasPrefix(prefix), fileName.hasSuffix(".json") else { return false }
-        let rest = fileName.dropFirst(prefix.count)
+        guard let used = [prefix, legacyPrefix].first(where: fileName.hasPrefix), fileName.hasSuffix(".json") else { return false }
+        let rest = fileName.dropFirst(used.count)
         if library.isDefault { return rest.first?.isNumber == true }
         // The id sits just before the 20-character "yyyy-MM-dd HHmm.json" ending, so a library
         // name that happens to contain " · xxxx) " can't make another library's files match.
@@ -403,7 +406,7 @@ enum BackupManager {
     static func backUpIfDue(context: ModelContext) {
         guard automatic, isConfigured else { return }
         if let last = lastBackup(for: LibraryManager.shared.currentID), Date().timeIntervalSince(last) < 24 * 3600 { return }
-        let token = UIApplication.shared.beginBackgroundTask(withName: "Shelfmark backup", expirationHandler: nil)
+        let token = UIApplication.shared.beginBackgroundTask(withName: "Shelfback backup", expirationHandler: nil)
         Task { @MainActor in
             _ = try? await backUp(context: context)
             UIApplication.shared.endBackgroundTask(token)

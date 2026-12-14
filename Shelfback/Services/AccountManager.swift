@@ -3,9 +3,9 @@ import AuthenticationServices
 import CryptoKit
 import Security
 
-/// The Shelfmark account this iPhone is signed in to, with Sign in with Apple.
+/// The Shelfback account this iPhone is signed in to, with Sign in with Apple.
 ///
-/// An account owns libraries on a Shelfmark server. Signing in on a new iPhone brings its libraries
+/// An account owns libraries on a Shelfback server. Signing in on a new iPhone brings its libraries
 /// back; a browser signs in to all of them with a passkey (or, the first time, a code from here).
 /// Each library still syncs with its own token; the account hands those out.
 @MainActor
@@ -78,7 +78,7 @@ final class AccountManager {
         await claimLocalLibraries()
     }
 
-    /// Signs out if the Apple ID's link to Shelfmark was removed (in the iPhone's Apple ID settings).
+    /// Signs out if the Apple ID's link to Shelfback was removed (in the iPhone's Apple ID settings).
     func checkAppleCredential() async {
         guard isSignedIn, let id = UserDefaults.standard.string(forKey: Self.appleUserKey), !id.isEmpty else { return }
         let state = await withCheckedContinuation { (cont: CheckedContinuation<ASAuthorizationAppleIDProvider.CredentialState, Never>) in

@@ -1,4 +1,4 @@
-name: Shelfmark
+name: Shelfback
 options:
   bundleIdPrefix: com.andreiharwell
   deploymentTarget:
@@ -10,21 +10,21 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: G68T88PA9S
 targets:
-  Shelfmark:
+  Shelfback:
     type: application
     platform: iOS
     sources:
-      - Shelfmark
+      - Shelfback
     entitlements:
-      path: Shelfmark/Shelfmark.entitlements
+      path: Shelfback/Shelfback.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
     info:
-      path: Shelfmark/Info.plist
+      path: Shelfback/Info.plist
       properties:
         # The Library of Congress catalog's SRU server is only offered over plain HTTP.
         NSAppTransportSecurity:
-          # Lets the app reach a Shelfmark server on the local network (e.g. a Mac) during testing.
+          # Lets the app reach a Shelfback server on the local network (e.g. a Mac) during testing.
           NSAllowsLocalNetworking: true
           NSExceptionDomains:
             lx2.loc.gov:
@@ -34,12 +34,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.andreiharwell.shelfmark
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Shelfmark
+        INFOPLIST_KEY_CFBundleDisplayName: Shelfback
         INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Andrei Harwell. All rights reserved."
-        INFOPLIST_KEY_NSCameraUsageDescription: "Shelfmark photographs your bookshelves to read the spines and catalog your books."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Video capture of shelves may record audio; Shelfmark does not use it."
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Shelfmark can sync with a Shelfmark server on your local network."
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Shelfmark can catalog shelves from photos and videos already in your library."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Shelfback photographs your bookshelves to read the spines and catalog your books."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Video capture of shelves may record audio; Shelfback does not use it."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Shelfback can sync with a Shelfback server on your local network."
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Shelfback can catalog shelves from photos and videos already in your library."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark

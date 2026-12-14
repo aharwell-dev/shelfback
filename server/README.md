@@ -1,6 +1,6 @@
-# Shelfmark server and web companion
+# Shelfback server and web companion
 
-The Shelfmark server does three jobs:
+The Shelfback server does three jobs:
 
 1. **Sync.** It keeps a copy of each library's catalog and shelf photographs, and syncs with the iPhone app automatically.
 2. **Web companion.** It serves the website, where you can search the catalog, use the visual finding aid, confirm books in review mode, and correct records.
@@ -23,7 +23,7 @@ It's a small Node.js program with no database to install; it stores everything i
    ANTHROPIC_API_KEY=sk-ant-... npm start
    ```
 4. Find your Mac's local name: **System Settings › General › Sharing**, shown under the "Local hostname" heading, for example `Andreis-MacBook-Air.local`.
-5. Connect the iPhone. In the Shelfmark app, go to **Settings › Web companion**, enter `http://Andreis-MacBook-Air.local:8787` (using your Mac's name), and tap **Connect**. The phone and Mac must be on the same Wi-Fi. The first sync uploads the whole catalog and its photos.
+5. Connect the iPhone. In the Shelfback app, go to **Settings › Web companion**, enter `http://Andreis-MacBook-Air.local:8787` (using your Mac's name), and tap **Connect**. The phone and Mac must be on the same Wi-Fi. The first sync uploads the whole catalog and its photos.
 6. Sign in a browser. On the iPhone, tap **Sign in a browser** to get a six-digit code. On the Mac, open http://localhost:8787 and enter the code, or tap **Send the sign-in link** on the iPhone and open the link on the Mac.
 
 From then on, changes flow both ways on their own. Scans saved on the iPhone appear on the web within seconds, and confirmations and corrections made on the web reach the iPhone the next time it syncs. That happens when the app opens, after any change, and every minute while the app is in use.
@@ -38,9 +38,9 @@ Set these environment variables:
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude API key for AI search, cover reading and online research. Optional; without it, those features are switched off. |
 | `SIGNUP_CODE` | Recommended on a public server. The iPhone must enter this code to create a library, so strangers can't use your server. |
-| `PUBLIC_URL` | The server's public address, e.g. `https://shelfmark.example.org`. Used in the sign-in links. |
+| `PUBLIC_URL` | The server's public address, e.g. `https://shelfback.app`. Used in the sign-in links. |
 | `APPLE_AUDIENCES` | Bundle IDs whose Sign in with Apple tokens are accepted (default `com.andreiharwell.shelfmark`). |
-| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Optional. A Sign in with Apple key (.p8) from the Apple Developer site, so that deleting an account also removes Shelfmark from the person's Apple ID settings. `APPLE_PRIVATE_KEY` may hold the key's text instead of a file path. Keep the .p8 file private. |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Optional. A Sign in with Apple key (.p8) from the Apple Developer site, so that deleting an account also removes Shelfback from the person's Apple ID settings. `APPLE_PRIVATE_KEY` may hold the key's text instead of a file path. Keep the .p8 file private. |
 | `APPLE_WEB_CLIENT_ID` | Optional. The Services ID for Sign in with Apple on the website, e.g. `com.andreiharwell.shelfmark.web`. Needs `PUBLIC_URL` with HTTPS; see "Sign in with Apple on the web" below. |
 | `PASSKEY_RP_ID` | Optional. The domain passkeys belong to; defaults to the host name in `PUBLIC_URL`. Passkeys need HTTPS (or `localhost`). |
 | `DATA_DIR` | Where to store the database and photos (default `./data`; `/data` in the container). |
@@ -62,8 +62,8 @@ Back up the data volume like any other important files. It holds every library's
 
 With this set up, people sign in to the web companion with the same Apple ID they use in the iPhone app, with no code. Apple allows it only on a real domain over HTTPS (not `localhost` or a `.local` address), so set it up once the server has its public address.
 
-1. On developer.apple.com, go to **Certificates, Identifiers & Profiles › Identifiers**, click **+**, choose **Services IDs**, and register one, e.g. `com.andreiharwell.shelfmark.web` with the description "Shelfmark web".
-2. Open it, check **Sign in with Apple**, and click **Configure**. For **Primary App ID** choose `com.andreiharwell.shelfmark` (so the web and the iPhone see the same person as the same account). Under **Domains and Subdomains** enter the server's domain, e.g. `shelfmark.example.org`; under **Return URLs** enter its address with a trailing slash, e.g. `https://shelfmark.example.org/`. Save, then Continue and Save again.
+1. On developer.apple.com, go to **Certificates, Identifiers & Profiles › Identifiers**, click **+**, choose **Services IDs**, and register one, e.g. `com.andreiharwell.shelfmark.web` with the description "Shelfback web".
+2. Open it, check **Sign in with Apple**, and click **Configure**. For **Primary App ID** choose `com.andreiharwell.shelfmark` (so the web and the iPhone see the same person as the same account). Under **Domains and Subdomains** enter the server's domain, e.g. `shelfback.app`; under **Return URLs** enter its address with a trailing slash, e.g. `https://shelfback.app/`. Save, then Continue and Save again.
 3. On the server, set `APPLE_WEB_CLIENT_ID` to the Services ID and `PUBLIC_URL` to the HTTPS address, and restart. A **Sign in with Apple** button appears on the web sign-in page.
 
 ## API (for reference)

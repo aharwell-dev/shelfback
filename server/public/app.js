@@ -1,5 +1,5 @@
-// Shelfmark web companion. Plain JavaScript, no build step.
-// Data comes from the Shelfmark server, which syncs with the iPhone app.
+// Shelfback web companion. Plain JavaScript, no build step.
+// Data comes from the Shelfback server, which syncs with the iPhone app.
 // MARC records and call-number rules are shared with the server (and match the iPhone app).
 import { normalizeCallNumber, buildRecord, marcText, normalizeAddedEntries, addedEntriesOf, shelfNeighbors, splitList } from "/marc.js";
 
@@ -531,7 +531,7 @@ function renderSignIn(code = "") {
     ${state.health.appleWeb ? `<button class="btn apple" id="apple-signin" style="width:100%;margin-top:10px">Sign in with Apple</button>` : ""}
     ${passkeysSupported() ? `<button class="btn ghost" id="passkey-signin" style="width:100%;margin-top:10px">Sign in with a passkey</button>` : ""}
     <p id="signin-msg" class="muted" style="margin-top:12px;min-height:20px"></p>
-    <div class="steps">${state.health.appleWeb ? "Sign in with the same Apple ID you use in Shelfmark on your iPhone, or with a passkey. " : "If you've added a passkey for your Shelfmark account, use it to sign in. "}Otherwise, to get a code: open <b>Shelfmark</b> on your iPhone, go to <b>Settings › Account</b> (or <b>Settings › Web companion</b> for a single library) and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
+    <div class="steps">${state.health.appleWeb ? "Sign in with the same Apple ID you use in Shelfback on your iPhone, or with a passkey. " : "If you've added a passkey for your Shelfback account, use it to sign in. "}Otherwise, to get a code: open <b>Shelfback</b> on your iPhone, go to <b>Settings › Account</b> (or <b>Settings › Web companion</b> for a single library) and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
     ${state.token ? `<p style="margin-top:14px"><a class="signal" href="#/catalog">Cancel</a></p>` : ""}
   </div></div>`;
   const submit = async (e) => {
@@ -595,7 +595,7 @@ function signOut(callServer = true) {
 
 
 /* ============================================================
-   Shelfmark account: passkeys, and every library on the account
+   Shelfback account: passkeys, and every library on the account
    ============================================================ */
 const session = () => localStorage.getItem(LS.session) || "";
 const accountUser = () => readJSONKey(LS.user, null);
@@ -690,7 +690,7 @@ async function createPasskey() {
 }
 
 function offerPasskeyCreation() {
-  modal(`<h3>Add a passkey?</h3><p class="muted" style="margin-top:6px">A passkey lets you sign in to Shelfmark on this browser, or any device that shares your passwords, with Face ID, Touch ID or your device's PIN. You won't need a code from your iPhone again.</p>
+  modal(`<h3>Add a passkey?</h3><p class="muted" style="margin-top:6px">A passkey lets you sign in to Shelfback on this browser, or any device that shares your passwords, with Face ID, Touch ID or your device's PIN. You won't need a code from your iPhone again.</p>
     <div class="foot"><button class="btn ghost" data-close>Not now</button><button class="btn" id="mk">Add a passkey</button></div>`, (m, close) => {
     m.querySelector("#mk").addEventListener("click", async () => {
       try { await createPasskey(); close(); toast("Passkey added"); if (route().name === "settings") render(); }
@@ -704,7 +704,7 @@ async function loadAccountCard() {
   const card = $("#account-card"); if (!card) return;
   const body = card.querySelector(".body");
   if (!session()) {
-    body.innerHTML = `<p class="muted" style="font-size:14px;line-height:1.55">This browser is signed in to libraries one at a time. To sign in to your whole Shelfmark account, and to use a passkey, sign in to an account on your iPhone (Settings › Account), tap Sign in a browser there, and enter the code here.</p>
+    body.innerHTML = `<p class="muted" style="font-size:14px;line-height:1.55">This browser is signed in to libraries one at a time. To sign in to your whole Shelfback account, and to use a passkey, sign in to an account on your iPhone (Settings › Account), tap Sign in a browser there, and enter the code here.</p>
       <button class="btn ghost" style="margin-top:12px" data-act="add-library">Enter an account code</button>`;
     return;
   }
@@ -741,7 +741,7 @@ async function syncAccountLibraries() {
 }
 
 function signOutEverywhere() {
-  modal(`<h3>Sign out of your account?</h3><p class="muted" style="margin-top:6px">This browser signs out of every Shelfmark library. Nothing is deleted; sign in again with a passkey or a code from your iPhone.</p>
+  modal(`<h3>Sign out of your account?</h3><p class="muted" style="margin-top:6px">This browser signs out of every Shelfback library. Nothing is deleted; sign in again with a passkey or a code from your iPhone.</p>
     <div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="go">Sign out</button></div>`, (m, close) => {
     m.querySelector("#go").addEventListener("click", () => {
       close();
@@ -760,7 +760,7 @@ function viewCatalog(main) {
   const c = state.catalog;
   if (!books().length) {
     main.innerHTML = `<div class="page"><h1 class="title">Catalog</h1><div class="card"><b>No books yet.</b>
-      <p class="muted" style="margin-top:6px">Scan shelves with Shelfmark on your iPhone; they appear here within a few seconds of saving.</p></div></div>`;
+      <p class="muted" style="margin-top:6px">Scan shelves with Shelfback on your iPhone; they appear here within a few seconds of saving.</p></div></div>`;
     return;
   }
   const matched = books().filter((b) => statusOf(b) === "matched").length;
@@ -838,7 +838,7 @@ function renderResults() {
       const ex = ["Books about public housing in American cities", "The yellow MIT Press book about Las Vegas", "Everything by Christopher Alexander", "Novels set in New York on bookcase B"];
       el.innerHTML = `<div style="margin-top:26px"><div class="display" style="font-size:24px;margin-bottom:10px">Ask in your own words</div>
         ${ex.map((x) => `<p style="margin:8px 0"><a href="#" class="signal" data-example="${esc(x)}">“${esc(x)}”</a></p>`).join("")}
-        ${state.health.claude ? "" : `<p class="muted" style="margin-top:14px">AI search needs a Claude API key set on the Shelfmark server.</p>`}</div>`;
+        ${state.health.claude ? "" : `<p class="muted" style="margin-top:14px">AI search needs a Claude API key set on the Shelfback server.</p>`}</div>`;
       return;
     }
     el.innerHTML = `<div style="margin:22px 0 12px"><span class="signal">✦</span> <b>${esc(c.ask.interpretation)}</b>
@@ -1452,20 +1452,20 @@ function viewSettings(main) {
           <button class="btn ghost small" data-act="export-marc" data-format="marcxml">MARCXML</button>
           <button class="btn ghost small" data-act="export-marc" data-format="mods">MODS</button></div></div>
       <div class="card"><div class="label" style="margin-bottom:10px">How sync works</div>
-        <p class="muted" style="font-size:14px;line-height:1.55">This browser is connected to the library on your iPhone through your Shelfmark server. Scans saved on the iPhone appear here in seconds; confirmations and corrections made here appear on the iPhone the next time it syncs (when the app opens, and every minute while it's in use). If both change the same book, the most recent edit wins.</p>
-        <p class="muted" style="font-size:14px;line-height:1.55;margin-top:10px">To connect another browser, open Shelfmark on the iPhone, go to Settings › Web companion, and tap Sign in a browser.</p>
+        <p class="muted" style="font-size:14px;line-height:1.55">This browser is connected to the library on your iPhone through your Shelfback server. Scans saved on the iPhone appear here in seconds; confirmations and corrections made here appear on the iPhone the next time it syncs (when the app opens, and every minute while it's in use). If both change the same book, the most recent edit wins.</p>
+        <p class="muted" style="font-size:14px;line-height:1.55;margin-top:10px">To connect another browser, open Shelfback on the iPhone, go to Settings › Web companion, and tap Sign in a browser.</p>
         <button class="btn danger" style="margin-top:16px" data-act="signout">Sign out of ${esc(state.library?.name || "this library")} on this browser</button></div>
       <div class="card"><div class="label" style="margin-bottom:10px">Libraries on this browser</div>
         ${accounts().map((a) => `<div class="librow"><span>${esc(a.name || "Library")}</span>${a.libraryId === state.library?.libraryId
           ? `<span class="muted">Current</span>` : `<button class="btn ghost small" data-act="switch-library" data-library="${esc(a.libraryId)}">Switch</button>`}</div>`).join("")}
         <p class="muted" style="font-size:14px;line-height:1.55;margin-top:12px">Each library on your iPhone is separate. To add one here, switch to it on the iPhone, tap Sign in a browser under Settings › Web companion, and enter the code.</p>
         <button class="btn ghost" style="margin-top:12px" data-act="add-library">Add a library</button></div>
-      <div class="card" id="account-card"><div class="label" style="margin-bottom:10px">Shelfmark account</div><div class="body"><p class="muted" style="font-size:14px">Loading…</p></div></div>
+      <div class="card" id="account-card"><div class="label" style="margin-bottom:10px">Shelfback account</div><div class="body"><p class="muted" style="font-size:14px">Loading…</p></div></div>
       <div class="card" id="usage-card"><div class="label" style="margin-bottom:10px">Claude usage</div><p class="muted" style="font-size:14px">Loading…</p></div>
       <div class="card"><div class="label" style="margin-bottom:10px">About</div>
-        <p style="font-size:14px;line-height:1.55"><b>Shelfmark</b>, a finding aid for a home library. Designed and created by Andrei Harwell.</p>
+        <p style="font-size:14px;line-height:1.55"><b>Shelfback</b>, a finding aid for a home library. Designed and created by Andrei Harwell.</p>
         <p style="font-size:14px;line-height:1.55;margin-top:8px">© 2026${new Date().getFullYear() > 2026 ? `–${new Date().getFullYear()}` : ""} Andrei Harwell. All rights reserved.</p>
-        <p class="muted" style="font-size:13px;line-height:1.55;margin-top:8px">Shelfmark, its iPhone app, web companion and server software may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you. Catalog records come from the Library of Congress, Open Library, Google Books, HathiTrust and other library catalogs, under their own terms. Spine reading, catalog research and Ask use Claude, by Anthropic.</p></div>
+        <p class="muted" style="font-size:13px;line-height:1.55;margin-top:8px">Shelfback, its iPhone app, web companion and server software may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you. Catalog records come from the Library of Congress, Open Library, Google Books, HathiTrust and other library catalogs, under their own terms. Spine reading, catalog research and Ask use Claude, by Anthropic.</p></div>
     </div></div>`;
   loadUsage();
   loadAccountCard();
@@ -1805,7 +1805,7 @@ async function exportRecords(format, btn) {
   try {
     const blob = await api(`/api/export?format=${encodeURIComponent(format)}`);
     const ext = { mrc: "mrc", marcxml: "xml", mods: "mods.xml" }[format];
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `shelfmark-${new Date().toISOString().slice(0, 10)}.${ext}` });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `shelfback-${new Date().toISOString().slice(0, 10)}.${ext}` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { toast(e.message); }
   btn.disabled = false;
@@ -1857,7 +1857,7 @@ document.addEventListener("click", (e) => {
     case "signout-all": return signOutEverywhere();
     case "export": {
       const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), library: state.library?.name, records: state.records }, null, 2)], { type: "application/json" });
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `Shelfmark catalog ${new Date().toISOString().slice(0, 10)}.json` });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `Shelfback catalog ${new Date().toISOString().slice(0, 10)}.json` });
       return a.click();
     }
   }
