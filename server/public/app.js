@@ -10,7 +10,7 @@ const KINDS = ["room", "cluster", "bookcase", "shelf", "photo", "book"];
 const emptyRecords = () => ({ room: {}, cluster: {}, bookcase: {}, shelf: {}, photo: {}, book: {} });
 // The current library's token and name; every library this browser is signed in to (accounts);
 // and, per library, a cached copy of its records and the edits still waiting to be sent.
-const LS = { token: "sm.token", cache: "sm.cache", pending: "sm.pending", lib: "sm.library", accounts: "sm.accounts" };
+const LS = { token: "sm.token", cache: "sm.cache", pending: "sm.pending", lib: "sm.library", accounts: "sm.accounts", session: "sm.session", user: "sm.user" };
 const keyFor = (base, libraryId) => `${base}.${libraryId}`;
 const readJSONKey = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? fallback; } catch { return fallback; } };
 
@@ -528,8 +528,9 @@ function renderSignIn(code = "") {
     <p class="muted" style="margin-top:6px">${state.token ? "Add another of your libraries to this browser." : "Your shelves, indexed, on the web."}</p>
     <form id="signin"><input class="codein" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000-000" value="${esc(code)}">
     <button class="btn" style="width:100%">Sign in</button></form>
+    ${passkeysSupported() ? `<button class="btn ghost" id="passkey-signin" style="width:100%;margin-top:10px">Sign in with a passkey</button>` : ""}
     <p id="signin-msg" class="muted" style="margin-top:12px;min-height:20px"></p>
-    <div class="steps">To get a code: open <b>Shelfmark</b> on your iPhone${state.token ? ", switch to the library you want to add," : ""} go to <b>Settings › Web companion</b> and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
+    <div class="steps">If you've added a passkey for your Shelfmark account, use it to sign in. Otherwise, to get a code: open <b>Shelfmark</b> on your iPhone, go to <b>Settings › Account</b> (or <b>Settings › Web companion</b> for a single library) and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
     ${state.token ? `<p style="margin-top:14px"><a class="signal" href="#/catalog">Cancel</a></p>` : ""}
   </div></div>`;
   const submit = async (e) => {
@@ -540,6 +541,7 @@ function renderSignIn(code = "") {
       const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: v }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (data.account) return await signedInToAccount(data.account, { offerPasskey: true });
       const account = { token: data.token, libraryId: data.libraryId, name: data.name };
       // Signing in again to a library already here replaces its old sign-in.
       saveAccounts([...accounts().filter((a) => a.libraryId !== account.libraryId), account]);
@@ -549,6 +551,11 @@ function renderSignIn(code = "") {
     } catch (err) { $("#signin-msg").textContent = err.message; }
   };
   $("#signin").addEventListener("submit", submit);
+  $("#passkey-signin")?.addEventListener("click", async () => {
+    $("#signin-msg").textContent = "Waiting for your passkey…";
+    try { await signedInToAccount(await passkeySignIn()); }
+    catch (err) { $("#signin-msg").textContent = err.name === "NotAllowedError" ? "" : err.message; }
+  });
   $("#code").addEventListener("input", (e) => {
     const d = e.target.value.replace(/\D/g, "").slice(0, 6);
     e.target.value = d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d;
@@ -576,7 +583,148 @@ function signOut(callServer = true) {
   syncGeneration++; state.syncing = false;
   state.token = ""; state.library = null; state.records = emptyRecords(); state.cursor = 0; state.pending = [];
   [LS.token, LS.lib, LS.cache, LS.pending, LS.accounts].forEach((k) => localStorage.removeItem(k));
+  if (callServer) endAccountSession();
   location.hash = "#/catalog"; render();
+}
+
+
+/* ============================================================
+   Shelfmark account: passkeys, and every library on the account
+   ============================================================ */
+const session = () => localStorage.getItem(LS.session) || "";
+const accountUser = () => readJSONKey(LS.user, null);
+const passkeysSupported = () => !!window.PublicKeyCredential && !!navigator.credentials;
+
+async function accountAPI(path, { method = "GET", body } = {}) {
+  const res = await fetch(path, { method, headers: { Authorization: `Bearer ${session()}`, "Content-Type": "application/json" },
+                                  body: body !== undefined ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path.startsWith("/api/account")) { localStorage.removeItem(LS.session); localStorage.removeItem(LS.user); }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+/** After an account sign-in (passkey or account code): keeps the session and adds every library on the account. */
+async function signedInToAccount(data, { offerPasskey = false } = {}) {
+  localStorage.setItem(LS.session, data.sessionToken);
+  localStorage.setItem(LS.user, JSON.stringify(data.user));
+  const libs = data.libraries.map((l) => ({ token: l.token, libraryId: l.libraryId, name: l.name }));
+  if (!libs.length) {
+    $("#signin-msg").textContent = "You're signed in, but your account has no libraries yet. On your iPhone, open Settings › Account and add your library.";
+    return;
+  }
+  const ids = new Set(libs.map((l) => l.libraryId));
+  saveAccounts([...accounts().filter((a) => !ids.has(a.libraryId)), ...libs]);
+  activate(libs.find((l) => l.libraryId === state.library?.libraryId) || libs[0]);
+  history.replaceState(null, "", "#/catalog");
+  await sync(); render(); refreshLibraryName();
+  toast(libs.length === 1 ? `Signed in to ${libs[0].name}` : `Signed in to ${libs.length} libraries`);
+  if (offerPasskey && passkeysSupported()) offerPasskeyCreation();
+}
+
+function endAccountSession() {
+  if (session()) accountAPI("/api/account/logout", { method: "POST" }).catch(() => {});
+  localStorage.removeItem(LS.session); localStorage.removeItem(LS.user);
+}
+
+// WebAuthn sends binary fields; the server speaks base64url.
+const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0)).buffer;
+const toB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function passkeySignIn() {
+  const { challengeId, options } = await accountAPI("/api/passkeys/login/options", { method: "POST" });
+  const cred = await navigator.credentials.get({ publicKey: {
+    ...options, challenge: fromB64u(options.challenge),
+    allowCredentials: (options.allowCredentials || []).map((c) => ({ ...c, id: fromB64u(c.id) })),
+  } });
+  const r = cred.response;
+  return accountAPI("/api/passkeys/login/verify", { method: "POST", body: { challengeId, response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, clientExtensionResults: cred.getClientExtensionResults(),
+    authenticatorAttachment: cred.authenticatorAttachment || undefined,
+    response: { clientDataJSON: toB64u(r.clientDataJSON), authenticatorData: toB64u(r.authenticatorData), signature: toB64u(r.signature),
+                userHandle: r.userHandle ? toB64u(r.userHandle) : undefined },
+  } } });
+}
+
+async function createPasskey() {
+  const { challengeId, options } = await accountAPI("/api/passkeys/register/options", { method: "POST" });
+  const cred = await navigator.credentials.create({ publicKey: {
+    ...options, challenge: fromB64u(options.challenge), user: { ...options.user, id: fromB64u(options.user.id) },
+    excludeCredentials: (options.excludeCredentials || []).map((c) => ({ ...c, id: fromB64u(c.id) })),
+  } });
+  const r = cred.response;
+  const ua = navigator.userAgent;
+  const label = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Mac/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : "Passkey";
+  return accountAPI("/api/passkeys/register/verify", { method: "POST", body: { challengeId, label, response: {
+    id: cred.id, rawId: toB64u(cred.rawId), type: cred.type, clientExtensionResults: cred.getClientExtensionResults(),
+    authenticatorAttachment: cred.authenticatorAttachment || undefined,
+    response: { clientDataJSON: toB64u(r.clientDataJSON), attestationObject: toB64u(r.attestationObject),
+                transports: r.getTransports ? r.getTransports() : [] },
+  } } });
+}
+
+function offerPasskeyCreation() {
+  modal(`<h3>Add a passkey?</h3><p class="muted" style="margin-top:6px">A passkey lets you sign in to Shelfmark on this browser, or any device that shares your passwords, with Face ID, Touch ID or your device's PIN. You won't need a code from your iPhone again.</p>
+    <div class="foot"><button class="btn ghost" data-close>Not now</button><button class="btn" id="mk">Add a passkey</button></div>`, (m, close) => {
+    m.querySelector("#mk").addEventListener("click", async () => {
+      try { await createPasskey(); close(); toast("Passkey added"); if (route().name === "settings") render(); }
+      catch (err) { if (err.name !== "NotAllowedError") toast(err.message); close(); }
+    });
+  });
+}
+
+/** The Account card in Settings: the account's passkeys, and signing out of every library. */
+async function loadAccountCard() {
+  const card = $("#account-card"); if (!card) return;
+  const body = card.querySelector(".body");
+  if (!session()) {
+    body.innerHTML = `<p class="muted" style="font-size:14px;line-height:1.55">This browser is signed in to libraries one at a time. To sign in to your whole Shelfmark account, and to use a passkey, sign in to an account on your iPhone (Settings › Account), tap Sign in a browser there, and enter the code here.</p>
+      <button class="btn ghost" style="margin-top:12px" data-act="add-library">Enter an account code</button>`;
+    return;
+  }
+  let a;
+  try { a = await accountAPI("/api/account"); }
+  catch (e) { body.innerHTML = `<p class="muted" style="font-size:14px">${esc(e.message)}</p>`; return; }
+  if (!$("#account-card")) return;
+  localStorage.setItem(LS.user, JSON.stringify(a.user));
+  const day = (t) => (t ? new Date(t).toLocaleDateString() : "never");
+  body.innerHTML = `<dl class="kv"><dt>NAME</dt><dd>${esc(a.user.name || "—")}</dd><dt>EMAIL</dt><dd>${esc(a.user.email || "—")}</dd>
+      <dt>LIBRARIES</dt><dd>${a.libraries.map((l) => esc(l.name)).join(", ") || "None yet"}</dd></dl>
+    <div class="label" style="margin:16px 0 8px">Passkeys</div>
+    ${a.passkeys.length ? a.passkeys.map((p) => `<div class="librow"><span>${esc(p.label || "Passkey")} <span class="muted" style="font-size:12px">added ${day(p.createdAt)}, last used ${day(p.lastUsed)}</span></span>
+      <button class="btn ghost small" data-act="remove-passkey" data-passkey="${esc(p.id)}">Remove</button></div>`).join("")
+      : `<p class="muted" style="font-size:14px">No passkeys yet.</p>`}
+    <div class="actions" style="margin-top:12px">${passkeysSupported() ? `<button class="btn ghost" data-act="add-passkey">Add a passkey</button>` : ""}
+      <button class="btn ghost" data-act="sync-account">Add new libraries from the account</button></div>
+    <button class="btn danger" style="margin-top:16px" data-act="signout-all">Sign out of the account on this browser</button>`;
+}
+
+/** Brings in libraries added to the account since this browser signed in. */
+async function syncAccountLibraries() {
+  const a = await accountAPI("/api/account");
+  const have = new Set(accounts().map((x) => x.libraryId));
+  const add = [];
+  for (const l of a.libraries.filter((l) => !have.has(l.libraryId))) {
+    const t = await accountAPI(`/api/account/libraries/${l.libraryId}/token`, { method: "POST", body: { kind: "web" } });
+    add.push({ token: t.token, libraryId: t.libraryId, name: t.name });
+  }
+  saveAccounts([...accounts(), ...add]);
+  toast(add.length ? `Added ${add.length} librar${add.length === 1 ? "y" : "ies"}` : "Every library on the account is already here");
+  if (!state.token && add.length) { activate(add[0]); sync(); }
+  render();
+}
+
+function signOutEverywhere() {
+  modal(`<h3>Sign out of your account?</h3><p class="muted" style="margin-top:6px">This browser signs out of every Shelfmark library. Nothing is deleted; sign in again with a passkey or a code from your iPhone.</p>
+    <div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="go">Sign out</button></div>`, (m, close) => {
+    m.querySelector("#go").addEventListener("click", () => {
+      close();
+      for (const a of accounts()) fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${a.token}` } }).catch(() => {});
+      endAccountSession();
+      saveAccounts([]);
+      signOut(false);
+    });
+  });
 }
 
 /* ============================================================
@@ -1286,6 +1434,7 @@ function viewSettings(main) {
           ? `<span class="muted">Current</span>` : `<button class="btn ghost small" data-act="switch-library" data-library="${esc(a.libraryId)}">Switch</button>`}</div>`).join("")}
         <p class="muted" style="font-size:14px;line-height:1.55;margin-top:12px">Each library on your iPhone is separate. To add one here, switch to it on the iPhone, tap Sign in a browser under Settings › Web companion, and enter the code.</p>
         <button class="btn ghost" style="margin-top:12px" data-act="add-library">Add a library</button></div>
+      <div class="card" id="account-card"><div class="label" style="margin-bottom:10px">Shelfmark account</div><div class="body"><p class="muted" style="font-size:14px">Loading…</p></div></div>
       <div class="card" id="usage-card"><div class="label" style="margin-bottom:10px">Claude usage</div><p class="muted" style="font-size:14px">Loading…</p></div>
       <div class="card"><div class="label" style="margin-bottom:10px">About</div>
         <p style="font-size:14px;line-height:1.55"><b>Shelfmark</b>, a finding aid for a home library. Designed and created by Andrei Harwell.</p>
@@ -1293,6 +1442,7 @@ function viewSettings(main) {
         <p class="muted" style="font-size:13px;line-height:1.55;margin-top:8px">Shelfmark, its iPhone app, web companion and server software may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you. Catalog records come from the Library of Congress, Open Library, Google Books, HathiTrust and other library catalogs, under their own terms. Spine reading, catalog research and Ask use Claude, by Anthropic.</p></div>
     </div></div>`;
   loadUsage();
+  loadAccountCard();
 }
 
 const USAGE_FEATURES = { scan: "Spine reading", research: "Catalog research", suggest: "Identify suggestions", cover: "Cover reading",
@@ -1675,6 +1825,10 @@ document.addEventListener("click", (e) => {
     case "clear-shelf": return confirmClearShelf(t.dataset.shelf);
     case "delete-shelf": return confirmDeleteShelf(t.dataset.shelf);
     case "add-library": return go("login");
+    case "add-passkey": return createPasskey().then(() => { toast("Passkey added"); loadAccountCard(); }).catch((err) => err.name !== "NotAllowedError" && toast(err.message));
+    case "remove-passkey": return accountAPI(`/api/passkeys/${t.dataset.passkey}`, { method: "DELETE" }).then(() => { toast("Passkey removed"); loadAccountCard(); }).catch((err) => toast(err.message));
+    case "sync-account": return syncAccountLibraries().catch((err) => toast(err.message));
+    case "signout-all": return signOutEverywhere();
     case "export": {
       const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), library: state.library?.name, records: state.records }, null, 2)], { type: "application/json" });
       const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `Shelfmark catalog ${new Date().toISOString().slice(0, 10)}.json` });

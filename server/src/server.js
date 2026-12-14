@@ -8,6 +8,7 @@ import * as store from "./db.js";
 import { lookup, findCandidates } from "./catalog.js";
 import { askCatalog, readCover, claudeAvailable, ClaudeUnavailable } from "./claude.js";
 import { rankForAsk } from "./ask.js";
+import { accountRoutes } from "./accounts.js";
 import { aggregate, setUsageRecorder, withLibrary } from "./usage.js";
 import { researchCache } from "./catalog.js";
 
@@ -123,6 +124,8 @@ const routes = [
     if (!r) throw Object.assign(new Error("That code has expired or isn't valid. Generate a new one on your iPhone."), { status: 401 });
     return r;
   }],
+
+  ...accountRoutes(readJSON),
 
   ["POST", /^\/api\/logout$/, async (req) => { const a = auth(req); store.revokeToken(a.token); return { ok: true }; }],
 

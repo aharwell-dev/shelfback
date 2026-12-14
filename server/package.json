@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
+    "@simplewebauthn/server": "^13.3.3",
     "fast-xml-parser": "^5.12.1"
   }
 }

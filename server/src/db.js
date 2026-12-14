@@ -33,7 +33,31 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS usage_library ON usage (library_id, at);
   CREATE TABLE IF NOT EXISTS research_cache (key TEXT PRIMARY KEY, record TEXT NOT NULL, at INTEGER NOT NULL);
+
+  -- Accounts: a person, signed in with Apple on the iPhone and with passkeys in browsers.
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, apple_sub TEXT UNIQUE, name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+    apple_refresh TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS memberships (
+    user_id TEXT NOT NULL, library_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'owner', created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, library_id)
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS passkeys (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, public_key BLOB NOT NULL, counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS challenges (
+    id TEXT PRIMARY KEY, challenge TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL
+  );
 `);
+// A browser sign-in code can be for one library (older iPhones) or for a whole account.
+if (!db.prepare("PRAGMA table_info(login_codes)").all().some((c) => c.name === "user_id")) {
+  db.exec("ALTER TABLE login_codes ADD COLUMN user_id TEXT");
+}
 
 export const KINDS = ["room", "cluster", "bookcase", "shelf", "photo", "book"];
 
@@ -54,7 +78,7 @@ export function renameLibrary(libraryId, name) {
 
 /** Removes a library and everything in it: records, tokens, login codes and photos. */
 export function deleteLibrary(libraryId) {
-  for (const table of ["records", "tokens", "login_codes", "usage"]) db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(libraryId);
+  for (const table of ["records", "tokens", "login_codes", "usage", "memberships"]) db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(libraryId);
   db.prepare("DELETE FROM libraries WHERE id = ?").run(libraryId);
   fs.rmSync(path.join(DATA_DIR, "photos", libraryId), { recursive: true, force: true });
 }
@@ -80,8 +104,9 @@ export function revokeToken(token) {
   db.prepare("DELETE FROM tokens WHERE token_hash = ?").run(sha(token));
 }
 
-/** A short one-time code the iPhone shows so a browser can sign in to the same library. */
-export function createLoginCode(libraryId) {
+/** A short one-time code the iPhone shows so a browser can sign in to the same library, or, with
+ *  `userId`, to every library on the account. */
+export function createLoginCode(libraryId, userId = null) {
   db.prepare("DELETE FROM login_codes WHERE expires_at < ?").run(Date.now());
   let code;
   do {
@@ -89,7 +114,7 @@ export function createLoginCode(libraryId) {
     code = `${n.slice(0, 3)}-${n.slice(3)}`;
   } while (db.prepare("SELECT 1 FROM login_codes WHERE code = ?").get(code));
   const expiresAt = Date.now() + 10 * 60 * 1000;
-  db.prepare("INSERT INTO login_codes (code, library_id, expires_at) VALUES (?, ?, ?)").run(code, libraryId, expiresAt);
+  db.prepare("INSERT INTO login_codes (code, library_id, expires_at, user_id) VALUES (?, ?, ?, ?)").run(code, libraryId || "", expiresAt, userId);
   return { code, expiresAt };
 }
 
@@ -97,9 +122,10 @@ export function redeemLoginCode(code) {
   const clean = String(code || "").replace(/\D/g, "");
   if (clean.length !== 6) return null;
   const formatted = `${clean.slice(0, 3)}-${clean.slice(3)}`;
-  const row = db.prepare("SELECT library_id AS libraryId, expires_at AS expiresAt FROM login_codes WHERE code = ?").get(formatted);
+  const row = db.prepare("SELECT library_id AS libraryId, expires_at AS expiresAt, user_id AS userId FROM login_codes WHERE code = ?").get(formatted);
   db.prepare("DELETE FROM login_codes WHERE code = ?").run(formatted);
   if (!row || row.expiresAt < Date.now()) return null;
+  if (row.userId) return { account: signInBrowser(row.userId, "Browser") };
   const lib = db.prepare("SELECT name FROM libraries WHERE id = ?").get(row.libraryId);
   return { libraryId: row.libraryId, name: lib?.name || "", token: issueToken(row.libraryId, "web", "Browser") };
 }
@@ -213,4 +239,122 @@ export function researchCachePut(key, record) {
   if (!key || !record || typeof record !== "object") return;
   db.prepare("INSERT INTO research_cache (key, record, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET record = excluded.record, at = excluded.at")
     .run(String(key).slice(0, 400), JSON.stringify(record).slice(0, 200000), Date.now());
+}
+
+
+// MARK: Accounts
+
+/** The account for an Apple ID (by Apple's stable `sub`), created on first sign-in. */
+export function appleUser(sub, { email = "", name = "" } = {}) {
+  let u = db.prepare("SELECT id, name, email FROM users WHERE apple_sub = ?").get(sub);
+  if (!u) {
+    const id = crypto.randomUUID();
+    db.prepare("INSERT INTO users (id, apple_sub, name, email, created_at) VALUES (?, ?, ?, ?, ?)").run(id, sub, name, email, Date.now());
+    return { id, name, email, created: true };
+  }
+  // Apple sends the name only on the very first sign-in, and the email when it changes.
+  if ((name && !u.name) || (email && email !== u.email)) {
+    db.prepare("UPDATE users SET name = CASE WHEN name = '' THEN ? ELSE name END, email = CASE WHEN ? = '' THEN email ELSE ? END WHERE id = ?")
+      .run(name, email, email, u.id);
+    u = db.prepare("SELECT id, name, email FROM users WHERE id = ?").get(u.id);
+  }
+  return { ...u, created: false };
+}
+
+export const getUser = (id) => db.prepare("SELECT id, name, email, apple_refresh AS appleRefresh FROM users WHERE id = ?").get(id) || null;
+
+export function setAppleRefresh(userId, token) {
+  db.prepare("UPDATE users SET apple_refresh = ? WHERE id = ?").run(token || "", userId);
+}
+
+export function issueSession(userId, label = "") {
+  const token = randomToken();
+  db.prepare("INSERT INTO sessions (token_hash, user_id, label, created_at) VALUES (?, ?, ?, ?)").run(sha(token), userId, label, Date.now());
+  return token;
+}
+
+/** The account for a session token, or null. */
+export function authenticateSession(token) {
+  if (!token) return null;
+  const row = db.prepare("SELECT user_id AS userId FROM sessions WHERE token_hash = ?").get(sha(token));
+  if (!row) return null;
+  db.prepare("UPDATE sessions SET last_used = ? WHERE token_hash = ?").run(Date.now(), sha(token));
+  return getUser(row.userId);
+}
+
+export function revokeSession(token) {
+  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(token));
+}
+
+export function userLibraries(userId) {
+  return db.prepare(`SELECT l.id AS libraryId, l.name AS name, m.role AS role FROM memberships m JOIN libraries l ON l.id = m.library_id
+                     WHERE m.user_id = ? ORDER BY l.created_at`).all(userId);
+}
+
+export function addMembership(userId, libraryId, role = "owner") {
+  db.prepare("INSERT OR IGNORE INTO memberships (user_id, library_id, role, created_at) VALUES (?, ?, ?, ?)").run(userId, libraryId, role, Date.now());
+}
+
+export const isMember = (userId, libraryId) =>
+  !!db.prepare("SELECT 1 FROM memberships WHERE user_id = ? AND library_id = ?").get(userId, libraryId);
+
+/** A browser signed in to an account: a session, and a web token for each of its libraries. */
+export function signInBrowser(userId, label = "Browser") {
+  const user = getUser(userId);
+  return {
+    sessionToken: issueSession(userId, label),
+    user: { id: user.id, name: user.name, email: user.email },
+    libraries: userLibraries(userId).map((l) => ({ libraryId: l.libraryId, name: l.name, token: issueToken(l.libraryId, "web", label) })),
+  };
+}
+
+/** Deletes an account. Its libraries are deleted too where nobody else belongs to them, when asked. */
+export function deleteUser(userId, { deleteLibraries = false } = {}) {
+  if (deleteLibraries) {
+    for (const l of userLibraries(userId)) {
+      const others = db.prepare("SELECT COUNT(*) AS n FROM memberships WHERE library_id = ? AND user_id != ?").get(l.libraryId, userId).n;
+      if (!others) deleteLibrary(l.libraryId);
+    }
+  }
+  for (const table of ["memberships", "sessions", "passkeys", "challenges"]) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+  db.prepare("DELETE FROM login_codes WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+}
+
+// MARK: Passkeys
+
+export function savePasskey(userId, { id, publicKey, counter, transports = [], label = "" }) {
+  db.prepare(`INSERT INTO passkeys (id, user_id, public_key, counter, transports, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, userId, Buffer.from(publicKey), counter || 0, transports.join(","), String(label).slice(0, 80), Date.now());
+}
+
+export function getPasskey(id) {
+  const r = db.prepare("SELECT id, user_id AS userId, public_key AS publicKey, counter, transports FROM passkeys WHERE id = ?").get(id);
+  return r ? { ...r, publicKey: new Uint8Array(r.publicKey), transports: r.transports ? r.transports.split(",") : [] } : null;
+}
+
+export function userPasskeys(userId) {
+  return db.prepare("SELECT id, label, created_at AS createdAt, last_used AS lastUsed FROM passkeys WHERE user_id = ? ORDER BY created_at").all(userId);
+}
+
+export function touchPasskey(id, counter) {
+  db.prepare("UPDATE passkeys SET counter = ?, last_used = ? WHERE id = ?").run(counter || 0, Date.now(), id);
+}
+
+export function deletePasskey(userId, id) {
+  db.prepare("DELETE FROM passkeys WHERE id = ? AND user_id = ?").run(id, userId);
+}
+
+/** A WebAuthn challenge, kept five minutes and usable once. */
+export function saveChallenge(challenge, userId = null) {
+  db.prepare("DELETE FROM challenges WHERE expires_at < ?").run(Date.now());
+  const id = crypto.randomUUID();
+  db.prepare("INSERT INTO challenges (id, challenge, user_id, expires_at) VALUES (?, ?, ?, ?)").run(id, challenge, userId, Date.now() + 5 * 60 * 1000);
+  return id;
+}
+
+export function takeChallenge(id) {
+  const r = db.prepare("SELECT challenge, user_id AS userId, expires_at AS expiresAt FROM challenges WHERE id = ?").get(String(id || ""));
+  db.prepare("DELETE FROM challenges WHERE id = ?").run(String(id || ""));
+  return r && r.expiresAt >= Date.now() ? r : null;
 }
