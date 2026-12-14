@@ -15,6 +15,7 @@ struct ReviewModeView: View {
     @State private var identifying: Book?
     @State private var confirmDelete = false
     @State private var dragOffset: CGFloat = 0
+    @State private var spineZoomed = false
 
     private var books: [Book] { shelf.orderedBooks }
 
@@ -33,12 +34,14 @@ struct ReviewModeView: View {
                         .padding(.horizontal)
                     ScrollView {
                         VStack(spacing: 16) {
-                            SpineInPhoto(book: book).frame(height: 230)
+                            SpineInPhoto(book: book) { spineZoomed = $0 }.frame(height: 340)
                             ReviewCard(book: book)
                         }
                         .padding()
                         .offset(x: dragOffset)
                     }
+                    .scrollDisabled(spineZoomed)
+                    // Swiping steps between books, except while the spine picture is zoomed in.
                     .gesture(DragGesture(minimumDistance: 30)
                         .onChanged { dragOffset = $0.translation.width / 3 }
                         .onEnded { v in
@@ -46,7 +49,7 @@ struct ReviewModeView: View {
                                 if v.translation.width < -80 { step(1) } else if v.translation.width > 80 { step(-1) }
                                 dragOffset = 0
                             }
-                        })
+                        }, including: spineZoomed ? .subviews : .all)
                     actions(book)
                 }
             }
@@ -163,45 +166,144 @@ func applyIdentification(_ record: CatalogRecord?, _ clues: BookClues, to book: 
 }
 
 /// The book's spine cut from the shelf photograph, with its neighbours dimmed for context.
+/// A spine as photographed, with a few spine-widths of the shelf on each side and the spine
+/// outlined. Pinch to zoom and drag to look around; double-tap zooms in on the spine (or back out).
+/// "Turn" rotates the strip so lettering that runs down the spine reads left to right, and the
+/// expand button opens it full screen.
 struct SpineInPhoto: View {
     let book: Book
+    /// Told whether the picture is zoomed in, so the screen can pause its own swipe gesture.
+    var onZoomChange: (Bool) -> Void = { _ in }
+    var fullScreen = false
+
+    @State private var strip: UIImage?
+    @State private var spine: CGRect = .zero      // the spine within the strip, 0–1
+    @State private var turned = false
+    @State private var scale: CGFloat = 1
+    @State private var pinch: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var dragStart: CGSize = .zero
+    @State private var expanded = false
+
+    private var zoom: CGFloat { min(max(scale * pinch, 1), 8) }
 
     var body: some View {
-        if let photo = book.photo, let ui = UIImage(data: photo.imageData), let cg = ui.cgImage {
-            let box = book.box
-            // Show the spine with about three spine-widths of context on each side.
-            let pad = max(box.width * 3, 0.04)
-            let window = CGRect(x: max(box.minX - pad, 0), y: 0,
-                                width: min(box.width + pad * 2, 1 - max(box.minX - pad, 0)), height: 1)
-            if let crop = ImageUtils.crop(cg, normalized: window) {
+        Group {
+            if let strip {
                 GeometryReader { geo in
-                    let img = UIImage(cgImage: crop)
-                    let aspect = img.size.width / max(img.size.height, 1)
-                    let size = fit(aspect: aspect, in: geo.size)
-                    let hx = (box.minX - window.minX) / window.width * size.width
-                    let hw = box.width / window.width * size.width
-                    let hy = box.minY * size.height, hh = box.height * size.height
+                    let shown = turned ? UIImage(cgImage: strip.cgImage!, scale: 1, orientation: .left) : strip
+                    let size = fit(aspect: shown.size.width / max(shown.size.height, 1), in: geo.size)
+                    // The spine's box in the shown picture; turning rotates it a quarter turn counterclockwise.
+                    let r = turned ? CGRect(x: spine.minY, y: 1 - spine.maxX, width: spine.height, height: spine.width) : spine
+                    let hx = r.minX * size.width, hy = r.minY * size.height
+                    let hw = r.width * size.width, hh = r.height * size.height
                     ZStack(alignment: .topLeading) {
-                        Image(uiImage: img).resizable().frame(width: size.width, height: size.height)
+                        Image(uiImage: shown).resizable().frame(width: size.width, height: size.height)
                         Path { p in
                             p.addRect(CGRect(origin: .zero, size: size))
                             p.addRect(CGRect(x: hx, y: hy, width: hw, height: hh))
                         }
-                        .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
-                        RoundedRectangle(cornerRadius: 3).stroke(Theme.signal, lineWidth: 3)
-                            .frame(width: hw + 6, height: hh + 6)
-                            .offset(x: hx - 3, y: hy - 3)
+                        .fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true))
+                        RoundedRectangle(cornerRadius: 3).stroke(Theme.signal, lineWidth: 3 / zoom)
+                            .frame(width: hw + 6 / zoom, height: hh + 6 / zoom)
+                            .offset(x: hx - 3 / zoom, y: hy - 3 / zoom)
                     }
                     .frame(width: size.width, height: size.height)
+                    .scaleEffect(zoom)
+                    .offset(offset)
+                    .frame(width: geo.size.width, height: geo.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(MagnificationGesture()
+                        .onChanged { pinch = $0 }
+                        .onEnded { _ in
+                            scale = zoom; pinch = 1
+                            if scale <= 1.01 { reset() } else { onZoomChange(true) }
+                        })
+                    // Dragging pans only while zoomed in; otherwise the screen's own swipe works.
+                    .simultaneousGesture(DragGesture()
+                        .onChanged { v in
+                            offset = CGSize(width: dragStart.width + v.translation.width, height: dragStart.height + v.translation.height)
+                        }
+                        .onEnded { _ in dragStart = offset },
+                        including: zoom > 1.01 ? .all : .subviews)
+                    .onTapGesture(count: 2) {
+                        withAnimation(.snappy) {
+                            if zoom > 1.01 { reset() } else {
+                                // Zoom in on the spine, centered.
+                                let target: CGFloat = 3
+                                scale = target
+                                offset = CGSize(width: -(hx + hw / 2 - size.width / 2) * target,
+                                                height: -(hy + hh / 2 - size.height / 2) * target)
+                                dragStart = offset
+                                onZoomChange(true)
+                            }
+                        }
+                    }
                 }
+                .overlay(alignment: .bottomTrailing) { controls }
+            } else if book.photo == nil {
+                SpineSwatch(colorHex: book.colorHex, accentHex: book.accentColorHex,
+                            title: book.shortTitle, author: book.authorSurname, width: 50, height: 220)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        } else {
-            SpineSwatch(colorHex: book.colorHex, accentHex: book.accentColorHex,
-                        title: book.shortTitle, author: book.authorSurname, width: 50, height: 220)
-                .frame(maxWidth: .infinity)
         }
+        .task(id: book.persistentModelID) { await load() }
+        .fullScreenCover(isPresented: $expanded) {
+            NavigationStack {
+                SpineInPhoto(book: book, fullScreen: true)
+                    .padding()
+                    .background(Color.black)
+                    .navigationTitle(book.title.isEmpty ? "Spine" : book.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } } }
+            }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Button { withAnimation(.snappy) { turned.toggle(); reset() } } label: {
+                Image(systemName: "rotate.left")
+            }
+            .accessibilityLabel(turned ? "Show the spine upright" : "Turn so the lettering reads across")
+            if !fullScreen {
+                Button { expanded = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                    .accessibilityLabel("Show full screen")
+            }
+        }
+        .font(.callout.weight(.bold))
+        .foregroundStyle(.white)
+        .padding(8)
+        .background(.black.opacity(0.55), in: Capsule())
+        .padding(8)
+    }
+
+    private func reset() {
+        scale = 1; pinch = 1; offset = .zero; dragStart = .zero
+        onZoomChange(false)
+    }
+
+    /// Decodes the photo and cuts the strip off the main thread, once per book.
+    private func load() async {
+        reset()
+        strip = nil
+        guard let data = book.photo?.imageData else { return }
+        let box = book.box
+        // About three spine-widths of context on each side (more when zoomed full screen).
+        let pad = max(box.width * (fullScreen ? 5 : 3), 0.04)
+        let x0 = max(box.minX - pad, 0), x1 = min(box.maxX + pad, 1)
+        let window = CGRect(x: x0, y: 0, width: x1 - x0, height: 1)
+        let cut: CGImage? = await offMain {
+            guard let cg = UIImage(data: data)?.cgImage else { return nil }
+            return ImageUtils.crop(cg, normalized: window)
+        }
+        guard let cut else { return }
+        spine = CGRect(x: (box.minX - window.minX) / window.width, y: box.minY,
+                       width: box.width / window.width, height: box.height)
+        strip = UIImage(cgImage: cut)
     }
 
     private func fit(aspect: CGFloat, in s: CGSize) -> CGSize {
