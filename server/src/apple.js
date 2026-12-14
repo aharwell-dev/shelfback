@@ -4,14 +4,14 @@
 //
 // Configuration (environment):
 //   APPLE_AUDIENCES   Comma-separated client IDs whose tokens are accepted. Default: the app's
-//                     bundle ID, com.andreiharwell.shelfmark. Add a Services ID here for web sign-in.
+//                     bundle ID, com.andreiharwell.shelfback. Add a Services ID here for web sign-in.
 //   APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (PEM text) or APPLE_PRIVATE_KEY_FILE (path to the
 //                     .p8 file): optional; needed only to revoke Apple's link on account deletion.
 import crypto from "node:crypto";
 import fs from "node:fs";
 
 const ISSUER = "https://appleid.apple.com";
-export const AUDIENCES = (process.env.APPLE_AUDIENCES || "com.andreiharwell.shelfmark").split(",").map((s) => s.trim()).filter(Boolean);
+export const AUDIENCES = (process.env.APPLE_AUDIENCES || "com.andreiharwell.shelfback").split(",").map((s) => s.trim()).filter(Boolean);
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 const fromB64url = (s) => Buffer.from(s, "base64url");

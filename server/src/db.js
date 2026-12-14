@@ -7,8 +7,13 @@ import crypto from "node:crypto";
 export const DATA_DIR = process.env.DATA_DIR || path.resolve("data");
 fs.mkdirSync(path.join(DATA_DIR, "photos"), { recursive: true });
 
-// The file keeps the app's earlier name so an existing server's data still opens.
-export const db = new DatabaseSync(path.join(DATA_DIR, "shelfmark.db"));
+const DB_FILE = path.join(DATA_DIR, "shelfback.db");
+// A server set up before the app was renamed has shelfmark.db; move it (and SQLite's side files) once.
+const OLD_DB_FILE = path.join(DATA_DIR, "shelfmark.db");
+if (fs.existsSync(OLD_DB_FILE) && !fs.existsSync(DB_FILE)) {
+  for (const ext of ["", "-wal", "-shm"]) if (fs.existsSync(OLD_DB_FILE + ext)) fs.renameSync(OLD_DB_FILE + ext, DB_FILE + ext);
+}
+export const db = new DatabaseSync(DB_FILE);
 db.exec(`
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS libraries (

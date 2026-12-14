@@ -31,7 +31,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.andreiharwell.shelfmark
+        PRODUCT_BUNDLE_IDENTIFIER: com.andreiharwell.shelfback
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Shelfback

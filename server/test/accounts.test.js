@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "shelfback-accounts-"));
-process.env.APPLE_WEB_CLIENT_ID = "com.andreiharwell.shelfmark.web";
+process.env.APPLE_WEB_CLIENT_ID = "com.andreiharwell.shelfback.web";
 process.env.PUBLIC_URL = "https://shelfback.app";
 const store = await import("../src/db.js");
 const { appleKeys, verifyIdentityToken } = await import("../src/apple.js");
@@ -24,7 +24,7 @@ function appleToken(claims, key = privateKey) {
   return `${input}.${crypto.sign("RSA-SHA256", Buffer.from(input), key).toString("base64url")}`;
 }
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
-const claims = (extra = {}) => ({ iss: "https://appleid.apple.com", aud: "com.andreiharwell.shelfmark", sub: "000123.abc",
+const claims = (extra = {}) => ({ iss: "https://appleid.apple.com", aud: "com.andreiharwell.shelfback", sub: "000123.abc",
                                   exp: Math.floor(Date.now() / 1000) + 600, nonce: sha("n1"), email: "a@example.com", ...extra });
 
 test("apple: valid token verifies; tampering, wrong audience, expiry and nonce are refused", async () => {
@@ -87,7 +87,7 @@ test("apple on the web: nonce from the server, token for the Services ID, same a
   await call("POST", "/api/account/libraries/claim", { token: phone.sessionToken, body: { libraryToken: lib.token } });
   const start = await call("POST", "/api/auth/apple/web/start");
   assert.equal(start.redirectURI, "https://shelfback.app/");
-  const webToken = appleToken(claims({ sub: "web.1", aud: "com.andreiharwell.shelfmark.web", nonce: start.nonce }));
+  const webToken = appleToken(claims({ sub: "web.1", aud: "com.andreiharwell.shelfback.web", nonce: start.nonce }));
   const r = await call("POST", "/api/auth/apple/web", { body: { challengeId: start.challengeId, identityToken: webToken } });
   assert.equal(r.user.id, phone.user.id);
   assert.equal(r.libraries[0].name, "Web lib");

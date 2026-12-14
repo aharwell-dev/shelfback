@@ -3,8 +3,7 @@ import Security
 
 /// Minimal Keychain wrapper for storing the Claude API key on device.
 enum KeychainStore {
-    // Kept from the app's earlier name so saved keys and sign-ins survive the rename.
-    private static let service = "com.andreiharwell.shelfmark"
+    private static let service = "com.andreiharwell.shelfback"
 
     static func set(_ value: String, for account: String) {
         let base: [String: Any] = [

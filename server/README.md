@@ -39,9 +39,9 @@ Set these environment variables:
 | `ANTHROPIC_API_KEY` | Claude API key for AI search, cover reading and online research. Optional; without it, those features are switched off. |
 | `SIGNUP_CODE` | Recommended on a public server. The iPhone must enter this code to create a library, so strangers can't use your server. |
 | `PUBLIC_URL` | The server's public address, e.g. `https://shelfback.app`. Used in the sign-in links. |
-| `APPLE_AUDIENCES` | Bundle IDs whose Sign in with Apple tokens are accepted (default `com.andreiharwell.shelfmark`). |
+| `APPLE_AUDIENCES` | Bundle IDs whose Sign in with Apple tokens are accepted (default `com.andreiharwell.shelfback`). |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Optional. A Sign in with Apple key (.p8) from the Apple Developer site, so that deleting an account also removes Shelfback from the person's Apple ID settings. `APPLE_PRIVATE_KEY` may hold the key's text instead of a file path. Keep the .p8 file private. |
-| `APPLE_WEB_CLIENT_ID` | Optional. The Services ID for Sign in with Apple on the website, e.g. `com.andreiharwell.shelfmark.web`. Needs `PUBLIC_URL` with HTTPS; see "Sign in with Apple on the web" below. |
+| `APPLE_WEB_CLIENT_ID` | Optional. The Services ID for Sign in with Apple on the website, e.g. `com.andreiharwell.shelfback.web`. Needs `PUBLIC_URL` with HTTPS; see "Sign in with Apple on the web" below. |
 | `PASSKEY_RP_ID` | Optional. The domain passkeys belong to; defaults to the host name in `PUBLIC_URL`. Passkeys need HTTPS (or `localhost`). |
 | `DATA_DIR` | Where to store the database and photos (default `./data`; `/data` in the container). |
 | `PORT` | Port to listen on (default 8787). |
@@ -62,8 +62,8 @@ Back up the data volume like any other important files. It holds every library's
 
 With this set up, people sign in to the web companion with the same Apple ID they use in the iPhone app, with no code. Apple allows it only on a real domain over HTTPS (not `localhost` or a `.local` address), so set it up once the server has its public address.
 
-1. On developer.apple.com, go to **Certificates, Identifiers & Profiles › Identifiers**, click **+**, choose **Services IDs**, and register one, e.g. `com.andreiharwell.shelfmark.web` with the description "Shelfback web".
-2. Open it, check **Sign in with Apple**, and click **Configure**. For **Primary App ID** choose `com.andreiharwell.shelfmark` (so the web and the iPhone see the same person as the same account). Under **Domains and Subdomains** enter the server's domain, e.g. `shelfback.app`; under **Return URLs** enter its address with a trailing slash, e.g. `https://shelfback.app/`. Save, then Continue and Save again.
+1. On developer.apple.com, go to **Certificates, Identifiers & Profiles › Identifiers**, click **+**, choose **Services IDs**, and register one, e.g. `com.andreiharwell.shelfback.web` with the description "Shelfback web".
+2. Open it, check **Sign in with Apple**, and click **Configure**. For **Primary App ID** choose `com.andreiharwell.shelfback` (so the web and the iPhone see the same person as the same account). Under **Domains and Subdomains** enter the server's domain, e.g. `shelfback.app`; under **Return URLs** enter its address with a trailing slash, e.g. `https://shelfback.app/`. Save, then Continue and Save again.
 3. On the server, set `APPLE_WEB_CLIENT_ID` to the Services ID and `PUBLIC_URL` to the HTTPS address, and restart. A **Sign in with Apple** button appears on the web sign-in page.
 
 ## API (for reference)
