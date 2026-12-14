@@ -32,25 +32,37 @@ struct ReviewModeView: View {
                     ShelfStrip(books: books, current: min(index, books.count - 1)) { index = $0 }
                         .frame(maxHeight: 110)
                         .padding(.horizontal)
-                    ScrollView {
-                        VStack(spacing: 16) {
-                            SpineInPhoto(book: book) { spineZoomed = $0 }.frame(height: 340)
-                            ReviewCard(book: book)
-                        }
-                        .padding()
-                        .offset(x: dragOffset)
-                    }
-                    .scrollDisabled(spineZoomed)
-                    // Swiping steps between books, except while the spine picture is zoomed in.
-                    .gesture(DragGesture(minimumDistance: 30)
-                        .onChanged { dragOffset = $0.translation.width / 3 }
-                        .onEnded { v in
-                            withAnimation(.snappy) {
-                                if v.translation.width < -80 { step(1) } else if v.translation.width > 80 { step(-1) }
-                                dragOffset = 0
+                    GeometryReader { geo in
+                        ScrollView {
+                            VStack(spacing: 14) {
+                                // Sized to the screen so the book's details show below it without scrolling;
+                                // pinch, double-tap or the full-screen button for a closer look.
+                                SpineInPhoto(book: book) { spineZoomed = $0 }
+                                    .frame(height: min(300, max(150, geo.size.height * 0.4)))
+                                ReviewCard(book: book)
                             }
-                        }, including: spineZoomed ? .subviews : .all)
-                    actions(book)
+                            .padding(.horizontal)
+                            .padding(.vertical, 10)
+                            .offset(x: dragOffset)
+                        }
+                        .scrollDisabled(spineZoomed)
+                        // Swiping sideways steps between books (vertical drags scroll), except while
+                        // the spine picture is zoomed in.
+                        .simultaneousGesture(DragGesture(minimumDistance: 30)
+                            .onChanged { v in
+                                guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                                dragOffset = v.translation.width / 3
+                            }
+                            .onEnded { v in
+                                withAnimation(.snappy) {
+                                    if abs(v.translation.width) > abs(v.translation.height) * 1.5 {
+                                        if v.translation.width < -80 { step(1) } else if v.translation.width > 80 { step(-1) }
+                                    }
+                                    dragOffset = 0
+                                }
+                            }, including: spineZoomed ? .subviews : .all)
+                    }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { actions(book) }
                 }
             }
             .background(Theme.ground)
@@ -89,7 +101,7 @@ struct ReviewModeView: View {
     }
 
     @MainActor private func actions(_ book: Book) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Button {
                 book.verified = true
                 try? context.save()
@@ -112,7 +124,8 @@ struct ReviewModeView: View {
                     .buttonStyle(SignalButtonStyle(filled: false)).frame(width: 56)
             }
         }
-        .padding()
+        .padding(.horizontal)
+        .padding(.vertical, 10)
         .background(.ultraThinMaterial)
         .confirmationDialog("Delete “\(book.title.isEmpty ? "this spine" : book.title)” from the catalog?",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
