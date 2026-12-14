@@ -31,7 +31,12 @@ export const appleKeys = {
   reset() { keyCache = { at: 0, keys: [] }; },
 };
 
-const fail = (message) => Object.assign(new Error(message), { status: 401 });
+// Each refusal says which check failed (in the app and the server log); no token contents are logged.
+const fail = (message, reason) => {
+  console.warn(`Apple sign-in refused: ${reason}`);
+  return Object.assign(new Error(`${message} (${reason})`), { status: 401 });
+};
+const INVALID = "That Apple sign-in isn't valid.";
 
 /**
  * Verifies an Apple identity token (a JWT signed with RS256) and returns its claims.
@@ -39,29 +44,31 @@ const fail = (message) => Object.assign(new Error(message), { status: 401 });
  */
 export async function verifyIdentityToken(token, { nonce, audiences = AUDIENCES, now = Date.now() } = {}) {
   const parts = String(token || "").split(".");
-  if (parts.length !== 3) throw fail("That Apple sign-in isn't valid.");
+  if (parts.length !== 3) throw fail(INVALID, "no identity token received");
   let header, claims;
   try {
     header = JSON.parse(fromB64url(parts[0]).toString("utf8"));
     claims = JSON.parse(fromB64url(parts[1]).toString("utf8"));
-  } catch { throw fail("That Apple sign-in isn't valid."); }
-  if (header.alg !== "RS256") throw fail("That Apple sign-in isn't valid.");
+  } catch { throw fail(INVALID, "identity token unreadable"); }
+  if (header.alg !== "RS256") throw fail(INVALID, `unexpected algorithm ${header.alg}`);
 
   let keys = await appleKeys.get();
   let jwk = keys.find((k) => k.kid === header.kid);
   if (!jwk) { keys = await appleKeys.get(true); jwk = keys.find((k) => k.kid === header.kid); }   // Apple rotated its keys
-  if (!jwk) throw fail("That Apple sign-in isn't valid.");
+  if (!jwk) throw fail(INVALID, `Apple signing key ${header.kid} not found`);
   const key = crypto.createPublicKey({ key: jwk, format: "jwk" });
   const ok = crypto.verify("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), key, fromB64url(parts[2]));
-  if (!ok) throw fail("That Apple sign-in isn't valid.");
+  if (!ok) throw fail(INVALID, "signature check failed");
 
-  if (claims.iss !== ISSUER) throw fail("That Apple sign-in isn't valid.");
-  if (!audiences.includes(claims.aud)) throw fail("That Apple sign-in was made for a different app.");
-  if (!claims.exp || claims.exp * 1000 < now - 60_000) throw fail("That Apple sign-in has expired. Try again.");
-  if (!claims.sub) throw fail("That Apple sign-in isn't valid.");
+  if (claims.iss !== ISSUER) throw fail(INVALID, `issuer ${claims.iss}`);
+  if (!audiences.includes(claims.aud)) {
+    throw fail("That Apple sign-in was made for a different app.", `token is for ${claims.aud}; server accepts ${audiences.join(", ")} (set APPLE_AUDIENCES)`);
+  }
+  if (!claims.exp || claims.exp * 1000 < now - 60_000) throw fail("That Apple sign-in has expired. Try again.", "token expired; check the server's clock");
+  if (!claims.sub) throw fail(INVALID, "no user id in token");
   if (nonce !== undefined) {
     const hashed = crypto.createHash("sha256").update(String(nonce)).digest("hex");
-    if (claims.nonce !== hashed && claims.nonce !== String(nonce)) throw fail("That Apple sign-in isn't valid.");
+    if (claims.nonce !== hashed && claims.nonce !== String(nonce)) throw fail(INVALID, claims.nonce ? "nonce mismatch" : "token has no nonce");
   }
   return claims;
 }
