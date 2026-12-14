@@ -10,6 +10,8 @@ enum LibraryLayout {
     /// gets one room per room name already typed on its bookcases (each with one cluster), so
     /// nothing entered earlier is lost; bookcases without a room name go to the first room.
     static func ensureDefault(_ context: ModelContext) {
+        // A library being restored from an account gets its rooms from the server.
+        if SyncManager.awaitingFirstPull(libraryID: LibraryManager.shared.currentID) { return }
         let rooms = (try? context.fetch(FetchDescriptor<Room>(sortBy: [SortDescriptor(\.sortOrder)]))) ?? []
         let cases = (try? context.fetch(FetchDescriptor<Bookcase>(sortBy: [SortDescriptor(\.sortOrder)]))) ?? []
         let homeless = cases.filter { $0.cluster == nil }

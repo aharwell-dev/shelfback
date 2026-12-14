@@ -39,8 +39,20 @@ final class SyncManager {
     static func libraryName(libraryID id: String) -> String {
         UserDefaults.standard.string(forKey: key("syncLibraryName", id)) ?? ""
     }
-    private static func token(libraryID id: String) -> String {
+    static func token(libraryID id: String) -> String {
         KeychainStore.get(key("sync-token", id)) ?? ""
+    }
+    /// The server's id for the library (blank for connections made before accounts, until claimed).
+    static func serverLibraryID(libraryID id: String) -> String {
+        UserDefaults.standard.string(forKey: key("syncServerLibraryID", id)) ?? ""
+    }
+    static func setServerLibraryID(_ value: String, libraryID id: String) {
+        UserDefaults.standard.set(value, forKey: key("syncServerLibraryID", id))
+    }
+    /// True for a library restored from an account whose records haven't arrived yet. Its default
+    /// room is held back, so it doesn't duplicate the rooms about to be downloaded.
+    static func awaitingFirstPull(libraryID id: String) -> Bool {
+        UserDefaults.standard.bool(forKey: key("syncAwaitingFirstPull", id))
     }
     static func isConnected(libraryID id: String) -> Bool {
         !token(libraryID: id).isEmpty && !serverURL(libraryID: id).isEmpty
@@ -124,7 +136,7 @@ final class SyncManager {
 
     /// Removes everything stored about a deleted library's connection.
     static func forget(libraryID id: String) {
-        for base in ["syncServerURL", "syncLibraryName", "syncCursor"] {
+        for base in ["syncServerURL", "syncLibraryName", "syncCursor", "syncServerLibraryID", "syncAwaitingFirstPull"] {
             UserDefaults.standard.removeObject(forKey: key(base, id))
         }
         KeychainStore.set("", for: key("sync-token", id))
@@ -145,7 +157,32 @@ final class SyncManager {
 
     struct ServerError: LocalizedError { let message: String; var errorDescription: String? { message } }
 
-    /// Creates a library on the server for this iPhone and uploads the whole catalog.
+    /// Connects a library just made on this iPhone to a library already on the server (one restored
+    /// from a Shelfmark account). Its records download on its first sync.
+    static func adopt(libraryID id: String, server: String, token: String, serverLibraryID: String, name: String) {
+        let defaults = UserDefaults.standard
+        defaults.set(normalize(server), forKey: key("syncServerURL", id))
+        defaults.set(name, forKey: key("syncLibraryName", id))
+        defaults.set(0, forKey: key("syncCursor", id))
+        defaults.set(serverLibraryID, forKey: key("syncServerLibraryID", id))
+        defaults.set(true, forKey: key("syncAwaitingFirstPull", id))
+        KeychainStore.set(token, for: key("sync-token", id))
+        writeState(State(), libraryID: id)
+        if id == shared.libraryID { shared.state = State(); shared.revision += 1 }
+    }
+
+    /// Forgets a library's sign-in on the server (after the server copy was deleted), keeping the
+    /// server address so it can be connected again.
+    static func dropConnection(libraryID id: String) {
+        if id == shared.libraryID { shared.disconnect(); return }
+        KeychainStore.set("", for: key("sync-token", id))
+        UserDefaults.standard.set(0, forKey: key("syncCursor", id))
+        UserDefaults.standard.removeObject(forKey: key("syncAwaitingFirstPull", id))
+        writeState(State(), libraryID: id)
+    }
+
+    /// Creates a library on the server for this iPhone and uploads the whole catalog. When this
+    /// iPhone is signed in to a Shelfmark account on the same server, the library joins the account.
     func connect(server: String, signupCode: String, name: String, context: ModelContext) async throws {
         let lib = libraryID
         let gen = generation
@@ -154,8 +191,12 @@ final class SyncManager {
         let libName = name.isEmpty ? "My library" : name
         var body: [String: Any] = ["name": libName]
         if !signupCode.isEmpty { body["signupCode"] = signupCode }
-        let res = try await request(Connection(base: base, token: ""), path: "/api/libraries", method: "POST", json: body, auth: false)
+        let session = AccountManager.shared.sessionToken(forServer: base)
+        let res = try await request(Connection(base: base, token: session ?? ""), path: "/api/libraries", method: "POST",
+                                    json: body, auth: session != nil)
         guard let newToken = res["token"] as? String else { throw ServerError(message: "The server didn't return a token.") }
+        UserDefaults.standard.set(res["libraryId"] as? String ?? "", forKey: Self.key("syncServerLibraryID", lib))
+        if res["onAccount"] as? Bool == true { Task { await AccountManager.shared.refresh() } }
         // Saved for the library that asked, even if another has been opened meanwhile.
         UserDefaults.standard.set(base, forKey: Self.key("syncServerURL", lib))
         UserDefaults.standard.set(libName, forKey: Self.key("syncLibraryName", lib))
@@ -172,6 +213,7 @@ final class SyncManager {
     func disconnect() {
         stopAutoSync()
         token = ""
+        UserDefaults.standard.removeObject(forKey: Self.key("syncAwaitingFirstPull", libraryID))
         cursor = 0
         state = State()
         saveState()
@@ -205,7 +247,7 @@ final class SyncManager {
         return (code, url, expires)
     }
 
-    private static func normalize(_ s: String) -> String {
+    static func normalize(_ s: String) -> String {
         var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.lowercased().hasPrefix("http://") && !t.lowercased().hasPrefix("https://") {
             // A server on the home network (a Mac's ".local" name or an IP address) runs plain HTTP;
@@ -319,6 +361,12 @@ final class SyncManager {
             }
             cursor = (res["cursor"] as? NSNumber)?.intValue ?? cursor
             saveState()
+            if Self.awaitingFirstPull(libraryID: libraryID) {
+                // A restored library's records are here; now it can be given a room if it had none.
+                UserDefaults.standard.removeObject(forKey: Self.key("syncAwaitingFirstPull", libraryID))
+                LibraryLayout.ensureDefault(context)
+                try? context.save()
+            }
 
             try await syncPhotos(context: context, conn: conn, gen: gen)
             try checkCurrent(gen)

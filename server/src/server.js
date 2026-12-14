@@ -87,9 +87,12 @@ const routes = [
   // The iPhone creates a library and receives its device token.
   ["POST", /^\/api\/libraries$/, async (req) => {
     const body = await readJSON(req);
-    if (SIGNUP_CODE && body.signupCode !== SIGNUP_CODE) throw Object.assign(new Error("That signup code isn't right."), { status: 403 });
+    // An iPhone signed in to a Shelfmark account needs no signup code, and the library joins the account.
+    const user = store.authenticateSession((req.headers.authorization || "").replace(/^Bearer /, ""));
+    if (!user && SIGNUP_CODE && body.signupCode !== SIGNUP_CODE) throw Object.assign(new Error("That signup code isn't right."), { status: 403 });
     const { id, token } = store.createLibrary(String(body.name || "My library").slice(0, 120));
-    return { libraryId: id, token };
+    if (user) store.addMembership(user.id, id);
+    return { libraryId: id, token, onAccount: !!user };
   }],
 
   ["GET", /^\/api\/me$/, async (req) => { const a = auth(req); return { libraryId: a.libraryId, name: a.name, kind: a.kind }; }],

@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 import SwiftData
 import UniformTypeIdentifiers
 
@@ -250,6 +251,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("Pick or create a folder in iCloud Drive (for example iCloud Drive › Shelfmark). Backups are saved there and sync to your other devices; each library is backed up separately and its ten most recent backups are kept. To restore, use Import a library file and choose a backup.")
                 }
+
+                AccountSection()
 
                 WebCompanionSection()
 
@@ -597,6 +600,166 @@ enum CatalogExport {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         do { try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8); return url }
         catch { return nil }
+    }
+}
+
+/// Signing in to a Shelfmark account with Apple, the account's libraries, signing a browser in to
+/// all of them, and deleting the account.
+struct AccountSection: View {
+    @Environment(LibraryManager.self) private var libraryManager
+    @State private var account = AccountManager.shared
+    @State private var server = ""
+    @State private var nonce = ""
+    @State private var working: String?
+    @State private var message: String?
+    @State private var signIn: (code: String, url: URL?, expires: Date)?
+    @State private var confirmSignOut = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Section {
+            if account.isSignedIn {
+                if let u = account.user {
+                    LabeledContent("Signed in as", value: u.name.isEmpty ? (u.email.isEmpty ? "Apple ID" : u.email) : u.name)
+                    if !u.email.isEmpty && !u.name.isEmpty { LabeledContent("Email", value: u.email) }
+                }
+                LabeledContent("Server", value: account.server.replacingOccurrences(of: "https://", with: ""))
+                ForEach(account.libraries) { remote in
+                    if let local = account.localLibrary(for: remote, among: libraryManager.libraries) {
+                        LabeledContent(remote.name) {
+                            if local.id == libraryManager.currentID { Text("Open").foregroundStyle(Theme.signal) }
+                            else { Button("Open") { libraryManager.open(local.id) } }
+                        }
+                    } else {
+                        LabeledContent(remote.name) {
+                            Button(working == remote.id ? "Downloading…" : "Download") { restore(remote) }
+                                .disabled(working != nil)
+                        }
+                    }
+                }
+                if !account.isOnAccount(libraryManager.currentID) {
+                    Button { addCurrent() } label: {
+                        Label(working == "add" ? "Adding…" : "Add \(libraryManager.current.name) to your account", systemImage: "plus.circle")
+                    }
+                    .disabled(working != nil)
+                }
+                Button {
+                    Task {
+                        working = "code"; defer { working = nil }
+                        do { signIn = try await account.browserSignIn() } catch { message = error.localizedDescription }
+                    }
+                } label: {
+                    Label(working == "code" ? "Getting a code…" : "Sign in a browser", systemImage: "laptopcomputer")
+                }
+                .disabled(account.libraries.isEmpty || working != nil)
+                if let signIn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("On your computer, open the web companion and enter:").font(.caption).foregroundStyle(Theme.inkMuted)
+                        Text(signIn.code).font(Theme.mono(34, weight: .black)).foregroundStyle(Theme.signal)
+                        Text("Expires at \(signIn.expires.formatted(date: .omitted, time: .shortened)). The browser can then add a passkey, so it won't need a code again.")
+                            .font(.caption2).foregroundStyle(Theme.inkMuted)
+                        if let url = signIn.url {
+                            ShareLink(item: url) { Label("Send the sign-in link to your computer", systemImage: "square.and.arrow.up") }
+                                .font(.footnote)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                Button("Sign out") { confirmSignOut = true }
+                Button("Delete account", role: .destructive) { confirmDelete = true }
+            } else {
+                TextField("Server, e.g. https://shelfmark.example.com", text: $server)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                SignInWithAppleButton(.signIn) { request in
+                    nonce = AccountManager.makeNonce()
+                    request.requestedScopes = [.fullName, .email]
+                    request.nonce = AccountManager.sha256(nonce)
+                } onCompletion: { result in
+                    switch result {
+                    case .success(let auth):
+                        guard let credential = auth.credential as? ASAuthorizationAppleIDCredential else { return }
+                        Task {
+                            working = "signin"; defer { working = nil }
+                            do {
+                                try await account.signIn(server: server, credential: credential, nonce: nonce)
+                                message = account.libraries.isEmpty ? "Signed in. Connect a library below, or add this one, to keep it on your account." : nil
+                            } catch { message = error.localizedDescription }
+                        }
+                    case .failure(let error):
+                        if (error as? ASAuthorizationError)?.code != .canceled { message = error.localizedDescription }
+                    }
+                }
+                .signInWithAppleButtonStyle(.white)
+                .frame(height: 44)
+                .disabled(server.trimmingCharacters(in: .whitespaces).isEmpty || working != nil)
+                if working == "signin" { ProgressView() }
+            }
+            if let message { Text(message).font(.caption).foregroundStyle(Theme.inkMuted) }
+            if let e = account.lastError { Text(e).font(.caption).foregroundStyle(.red) }
+        } header: {
+            Text("Account")
+        } footer: {
+            Text(account.isSignedIn
+                 ? "Your libraries belong to your account, not to this iPhone. Sign in on another iPhone to download them, or sign a browser in to all of them at once."
+                 : "Sign in with Apple to keep your libraries on your account. You can then sign in on a new iPhone to get them back, and sign in on the web with a passkey instead of a code.")
+        }
+        .task {
+            if server.isEmpty {
+                server = account.server.isEmpty ? SyncManager.suggestedServer(for: libraryManager.currentID, among: libraryManager.libraries.map(\.id)) : account.server
+            }
+            await account.checkAppleCredential()
+            await account.refresh()
+        }
+        .confirmationDialog("Sign out of your Shelfmark account?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Task { await account.signOut(); signIn = nil } }
+        } message: {
+            Text("Your libraries stay on this iPhone and keep syncing with the web companion.")
+        }
+        .confirmationDialog("Delete your Shelfmark account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete account and its libraries on the server", role: .destructive) { delete(libraries: true) }
+            Button("Delete account only", role: .destructive) { delete(libraries: false) }
+        } message: {
+            Text("Deleting the account signs out every browser and removes your Apple ID link. You can also delete the libraries and photos stored on the server; the libraries on this iPhone are kept either way.")
+        }
+    }
+
+    private func restore(_ remote: AccountManager.RemoteLibrary) {
+        Task {
+            working = remote.id; defer { working = nil }
+            do {
+                let info = try await account.restore(remote)
+                message = "\(remote.name) is on this iPhone. Its books and photos download when you open it."
+                if libraryManager.switchBlockedReason == nil { libraryManager.open(info.id) }
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func addCurrent() {
+        Task {
+            working = "add"; defer { working = nil }
+            let id = libraryManager.currentID
+            do {
+                if SyncManager.isConnected(libraryID: id) {
+                    guard SyncManager.normalize(SyncManager.serverURL(libraryID: id)) == account.server else {
+                        message = "This library syncs with a different server. Disconnect it under Web companion, then add it here."
+                        return
+                    }
+                    try await account.claim(libraryID: id)
+                } else if let container = libraryManager.container {
+                    try await SyncManager.shared.connect(server: account.server, signupCode: "", name: libraryManager.current.name,
+                                                         context: container.mainContext)
+                }
+                await account.refresh()
+                message = "\(libraryManager.current.name) is on your account."
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func delete(libraries: Bool) {
+        Task {
+            do { try await account.deleteAccount(deleteLibraries: libraries); signIn = nil; message = "Your account has been deleted." }
+            catch { message = error.localizedDescription }
+        }
     }
 }
 

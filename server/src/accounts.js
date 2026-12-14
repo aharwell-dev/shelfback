@@ -55,7 +55,7 @@ export function accountRoutes(readJSON) {
       const lib = store.authenticate(libraryToken);
       if (!lib || lib.kind !== "device") throw err(403, "Only the iPhone that created a library can add it to an account.");
       store.addMembership(user.id, lib.libraryId);
-      return { libraries: store.userLibraries(user.id) };
+      return { libraryId: lib.libraryId, libraries: store.userLibraries(user.id) };
     }],
 
     // A sync token for one of the account's libraries (an iPhone restoring it, or a new browser).

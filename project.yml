@@ -15,6 +15,10 @@ targets:
     platform: iOS
     sources:
       - Shelfmark
+    entitlements:
+      path: Shelfmark/Shelfmark.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     info:
       path: Shelfmark/Info.plist
       properties:

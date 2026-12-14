@@ -39,6 +39,9 @@ Set these environment variables:
 | `ANTHROPIC_API_KEY` | Claude API key for AI search, cover reading and online research. Optional; without it, those features are switched off. |
 | `SIGNUP_CODE` | Recommended on a public server. The iPhone must enter this code to create a library, so strangers can't use your server. |
 | `PUBLIC_URL` | The server's public address, e.g. `https://shelfmark.example.org`. Used in the sign-in links. |
+| `APPLE_AUDIENCES` | Bundle IDs whose Sign in with Apple tokens are accepted (default `com.andreiharwell.shelfmark`). |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Optional. A Sign in with Apple key (.p8) from the Apple Developer site, so that deleting an account also removes Shelfmark from the person's Apple ID settings. `APPLE_PRIVATE_KEY` may hold the key's text instead of a file path. Keep the .p8 file private. |
+| `PASSKEY_RP_ID` | Optional. The domain passkeys belong to; defaults to the host name in `PUBLIC_URL`. Passkeys need HTTPS (or `localhost`). |
 | `DATA_DIR` | Where to store the database and photos (default `./data`; `/data` in the container). |
 | `PORT` | Port to listen on (default 8787). |
 | `CLAUDE_MODEL` | Claude model to use (default `claude-opus-5-5`). |
@@ -50,6 +53,7 @@ Back up the data volume like any other important files. It holds every library's
 
 - **Pairing.** Connecting the iPhone creates a library on the server and gives the phone a private token, stored in the iPhone's Keychain.
 - **Signing in a browser.** The phone requests a six-digit code that lasts ten minutes. Entering it in a browser gives that browser its own token. **Sign out** in the web app's Settings revokes it.
+- **Accounts.** On the iPhone, Settings › Account signs in with Apple. Libraries then belong to the account: signing in on another iPhone downloads them, and a code from Settings › Account signs a browser in to every library at once. That browser can add a passkey (Face ID, Touch ID or a security key) and use it to sign in afterward without a code. Libraries connected without an account keep working as before.
 - **Records.** Every bookcase, shelf, photo and book has a permanent identifier. Each side sends what has changed since the last sync. When the same book was edited in two places, the most recent edit wins.
 - **Security.** Tokens are stored on the server only as hashes. Each library is visible only to its own devices and browsers.
 
