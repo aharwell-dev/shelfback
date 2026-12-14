@@ -31,6 +31,8 @@ struct BookSnapshot: Sendable {
     var oclcNumber: String
     var catalogURL: String
     var callNumberLocal: Bool
+    var titleOriginal: String = ""
+    var authorsOriginal: String = ""
 
     init(_ b: Book) {
         uid = b.uid; title = b.title; subtitle = b.subtitle; authorsText = b.authorsText
@@ -40,6 +42,7 @@ struct BookSnapshot: Sendable {
         physicalDescription = b.physicalDescription; tableOfContents = b.tableOfContents
         catalogNotes = b.catalogNotes; addedEntries = b.addedEntries; recordSource = b.recordSource
         oclcNumber = b.oclcNumber; catalogURL = b.catalogURL; callNumberLocal = b.callNumberLocal
+        titleOriginal = b.titleOriginal; authorsOriginal = b.authorsOriginal
     }
 
     var subjects: [String] { MARCText.splitList(subjectsText) }
@@ -55,6 +58,22 @@ enum MARCText {
     }
 
     static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// MARC script identification code for an 880 field's $6: $1 CJK, (N Cyrillic, (3 Arabic,
+    /// (2 Hebrew, (S Greek; "(B" (Latin) when none of these.
+    static func scriptCode(_ s: String) -> String {
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0x20000...0x2FA1F: return "$1"
+            case 0x0400...0x04FF: return "(N"
+            case 0x0600...0x06FF: return "(3"
+            case 0x0590...0x05FF: return "(2"
+            case 0x0370...0x03FF: return "(S"
+            default: continue
+            }
+        }
+        return "(B"
+    }
 
     /// "a | b" → ["a", "b"]
     static func splitList(_ s: String) -> [String] {
@@ -404,6 +423,10 @@ enum MARCExport {
         var t = [sf("a", title)]
         if !b.subtitle.isEmpty { t[t.count - 1].value += " :"; t.append(sf("b", MARCText.trim(b.subtitle))) }
         if !b.authorsText.isEmpty { t[t.count - 1].value += " /"; t.append(sf("c", MARCText.trim(b.authorsText))) }
+        // A title in a non-Latin script: the 245 holds the romanization and links to an 880 with
+        // the title as printed ($6 linkage; the script code follows the slash).
+        let original = MARCText.trim(b.titleOriginal)
+        if !original.isEmpty { t.insert(sf("6", "880-01"), at: 0) }
         fields.append(field("245", main.isEmpty ? "0" : "1", nonfiling, finish(t)))
 
         if !b.edition.isEmpty { fields.append(field("250", " ", " ", [sf("a", MARCText.trim(b.edition))])) }
@@ -448,6 +471,11 @@ enum MARCExport {
             fields.append(MARCHeading.isPersonal(e.heading) ? field("700", "1", " ", finish(subs)) : field("710", "2", " ", finish(subs)))
         }
         if !b.catalogURL.isEmpty { fields.append(field("856", "4", " ", [sf("u", b.catalogURL)])) }
+        if !original.isEmpty {
+            var o = [sf("6", "245-01/" + MARCText.scriptCode(original)), sf("a", original)]
+            if !b.authorsOriginal.isEmpty { o[o.count - 1].value += " /"; o.append(sf("c", MARCText.trim(b.authorsOriginal))) }
+            fields.append(field("880", main.isEmpty ? "0" : "1", "0", finish(o)))
+        }
         return MARCRecord(leader: leader, fields: fields)
     }
 

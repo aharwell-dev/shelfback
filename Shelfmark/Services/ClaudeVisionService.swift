@@ -17,9 +17,17 @@ struct SpineReading: Codable, Hashable, Sendable {
     var confidence: Double
     /// On a rescan, the number of the previously cataloged book this spine is (nil or 0 when none).
     var known: Int?
+    /// For a spine in a non-Latin script: title and authors as written there. `title` and `authors`
+    /// then hold the ALA-LC romanization, the form library catalogs file them under. Empty otherwise.
+    /// (Optional: readings cached before these existed don't have them.)
+    var originalTitle: String?
+    var originalAuthors: [String]?
+    /// Language of the title, in English (e.g. "Chinese"); empty for English.
+    var language: String?
 
     enum CodingKeys: String, CodingKey {
-        case title, authors, publisher, confidence, known
+        case title, authors, publisher, confidence, known, language
+        case originalTitle = "original_title", originalAuthors = "original_authors"
         case spineText = "spine_text"
         case xStart = "x_start", xEnd = "x_end", yTop = "y_top", yBottom = "y_bottom"
         case primaryColor = "primary_color", accentColor = "accent_color"
@@ -101,6 +109,15 @@ struct ClaudeVisionService {
     on each side. When the shelf continues beyond that edge of the image, give -1 for that side. \
     They mark the shelf's ends even when books stop short of them, so empty shelf space stays empty.
 
+    Books in non-Latin scripts (Chinese, Japanese, Korean, Russian, Arabic, Hebrew, Greek and others): \
+    give title and authors in ALA-LC romanization, the form the Library of Congress catalogs them \
+    under (Hanyu Pinyin for Chinese, with syllables grouped into words; modified Hepburn for \
+    Japanese; McCune-Reischauer for Korean; the ALA-LC tables for Cyrillic and other scripts), and \
+    put the title and authors exactly as written on the spine, in their own script, in \
+    original_title and original_authors. spine_text stays the literal text in its own script. For a \
+    book in a Latin script, leave original_title empty and original_authors empty. language is the \
+    language of the title in English ("Chinese", "French"); leave it empty for English.
+
     Include spines you cannot identify, with title set to an empty string, so the shelf positions \
     stay correct. Do not include objects that are not books. Return only the JSON.
     """
@@ -169,11 +186,15 @@ struct ClaudeVisionService {
                         "accent_color": ["type": "string"],
                         "graphic_notes": ["type": "string"],
                         "confidence": ["type": "number"],
-                        "known": ["type": "integer"]
+                        "known": ["type": "integer"],
+                        "original_title": ["type": "string"],
+                        "original_authors": ["type": "array", "items": ["type": "string"]],
+                        "language": ["type": "string"]
                     ],
                     "required": ["title", "authors", "spine_text", "publisher", "x_start", "x_end",
                                  "y_top", "y_bottom", "primary_color", "accent_color",
-                                 "graphic_notes", "confidence", "known"],
+                                 "graphic_notes", "confidence", "known",
+                                 "original_title", "original_authors", "language"],
                     "additionalProperties": false
                 ]
             ],

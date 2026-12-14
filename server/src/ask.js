@@ -8,7 +8,13 @@ const STOP = new Set(("a an and are about any as at be book books by do does for
   "show that the their them this to what where which who with written find all some any something everything").split(" "));
 
 const stem = (w) => w.length > 4 ? w.replace(/(ings?|ies|es|s|ed|al|ly)$/, "") : w;
-export const words = (s) => fold(s).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w && !STOP.has(w)).map(stem);
+const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\uf900-\ufaff]/u;
+// Chinese, Japanese and Korean are written without spaces between words, so runs of those
+// characters are matched by overlapping pairs ("中国建筑" → 中国, 国建, 建筑).
+const cjkPairs = (run) => run.length < 2 ? [run] : Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2));
+export const words = (s) => fold(s).normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w && !STOP.has(w))
+  .flatMap((w) => CJK.test(w) ? (w.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\uf900-\ufaff]+|[^\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\uf900-\ufaff]+/gu) || [])
+    .flatMap((part) => CJK.test(part) ? cjkPairs(Array.from(part).join("")) : [stem(part)]) : [stem(w)]);
 
 // How much a match in each field counts.
 const FIELDS = [["title", 3], ["authors", 3], ["subjects", 2.5], ["genres", 1.5], ["publisher", 1], ["call", 1],
@@ -16,8 +22,8 @@ const FIELDS = [["title", 3], ["authors", 3], ["subjects", 2.5], ["genres", 1.5]
 
 function fieldWords(b) {
   return {
-    title: words([b.title, b.subtitle].join(" ")),
-    authors: words([b.authorsText, b.authorHeading].join(" ")),
+    title: words([b.title, b.subtitle, b.titleOriginal].join(" ")),
+    authors: words([b.authorsText, b.authorHeading, b.authorsOriginal].join(" ")),
     subjects: words(b.subjectsText),
     genres: words(b.genresText),
     publisher: words([b.publisher, b.edition, b.publicationPlace].join(" ")),

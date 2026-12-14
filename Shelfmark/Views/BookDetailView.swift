@@ -195,11 +195,21 @@ struct BookDetailView: View {
                 Text(book.title.isEmpty ? "Unidentified spine" : book.title)
                     .font(Theme.display(30))
                     .fixedSize(horizontal: false, vertical: true)
+                if !book.titleOriginal.isEmpty {
+                    Text(book.titleOriginal).font(.title2.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !book.subtitle.isEmpty {
                     Text(book.subtitle).font(.callout).foregroundStyle(Theme.inkMuted)
                 }
                 if !book.authorsText.isEmpty {
                     Text(book.authorsText).font(.title3.weight(.medium)).foregroundStyle(Theme.inkMuted)
+                }
+                if !book.authorsOriginal.isEmpty {
+                    Text(book.authorsOriginal).font(.callout).foregroundStyle(Theme.inkMuted)
+                }
+                if !book.language.isEmpty {
+                    Text(book.language).font(Theme.mono(11)).foregroundStyle(Theme.inkMuted)
                 }
                 if book.verified {
                     Label("Confirmed", systemImage: "checkmark.seal.fill").font(.caption.bold()).foregroundStyle(.green)
@@ -467,6 +477,15 @@ struct BookEditor: View {
                     TextField("Subtitle", text: $book.subtitle)
                     TextField("Authors (display form)", text: $book.authorsText)
                     TextField("Main entry, e.g. Jacobs, Jane, 1916-2006", text: $book.authorHeading)
+                }
+                Section {
+                    TextField("Title in its own script", text: $book.titleOriginal)
+                    TextField("Authors in their own script", text: $book.authorsOriginal)
+                    TextField("Language, e.g. Chinese", text: $book.language)
+                } header: {
+                    Text("Original script")
+                } footer: {
+                    Text("For a book in a non-Latin script, the title and authors above are romanized as library catalogs file them (Hanyu Pinyin for Chinese); these keep them as printed.")
                 }
                 Section("Edition and imprint") {
                     TextField("Edition, e.g. 1st ed.", text: $book.edition)

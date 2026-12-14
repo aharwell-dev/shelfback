@@ -283,6 +283,13 @@ final class Book {
     /// The address the book last had, kept while it is not on a shelf.
     var lastAddress: String = ""
 
+    /// For a book in a non-Latin script: its title and authors in that script (MARC 880). `title`
+    /// and `authorsText` hold the romanized form that library catalogs file it under.
+    var titleOriginal: String = ""
+    var authorsOriginal: String = ""
+    /// Language of the title, in English ("Chinese"); empty for English.
+    var language: String = ""
+
     var dateAdded: Date
 
     init(title: String, authorsText: String, spineText: String, graphicNotes: String,
@@ -358,8 +365,9 @@ final class Book {
     /// first author's surname, folded. Empty for an unidentified book.
     var copyKey: String { CopyKey.make(title: title, surname: authorSurname) }
 
-    /// A compact title for spine drawings: drops a leading article and any subtitle.
-    var shortTitle: String { Book.abbreviate(title) }
+    /// A compact title for spine drawings: drops a leading article and any subtitle. A book in a
+    /// non-Latin script is drawn with its title as printed on it.
+    var shortTitle: String { titleOriginal.isEmpty ? Book.abbreviate(title) : Book.abbreviate(titleOriginal) }
 
     /// Drops a leading article and any subtitle, for drawing on a spine.
     static func abbreviate(_ fullTitle: String) -> String {
@@ -401,7 +409,7 @@ final class Book {
 
     /// Text used for search: everything a person might type.
     var searchBlob: String {
-        [title, subtitle, authorsText, authorHeading, spineText, publisher, edition, year, isbn, lccn, lcCallNumber, subjectsText, address, notes,
+        [title, subtitle, authorsText, authorHeading, titleOriginal, authorsOriginal, language, spineText, publisher, edition, year, isbn, lccn, lcCallNumber, subjectsText, address, notes,
          genresText, catalogNotes, tableOfContents, addedEntries, physicalDescription, oclcNumber]
             .joined(separator: " ")
     }

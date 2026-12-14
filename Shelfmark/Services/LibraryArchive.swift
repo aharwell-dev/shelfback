@@ -82,6 +82,10 @@ struct LibraryArchive: Codable {
         // Not on shelf (absent in older files).
         var offShelfSince: Date?
         var lastAddress: String?
+        // Original script (absent in older files).
+        var titleOriginal: String?
+        var authorsOriginal: String?
+        var language: String?
     }
 
     var bookCount: Int { bookcases.reduce(0) { $0 + $1.shelves.reduce(0) { $0 + $1.books.count } } }
@@ -139,7 +143,10 @@ struct LibraryArchive: Codable {
             tableOfContents: b.tableOfContents, catalogNotes: b.catalogNotes, addedEntries: b.addedEntries,
             recordSource: b.recordSource, oclcNumber: b.oclcNumber, callNumberLocal: b.callNumberLocal,
             callNumberBasis: b.callNumberBasis, noLCRecord: b.noLCRecord,
-            offShelfSince: b.offShelfSince, lastAddress: b.lastAddress.isEmpty ? nil : b.lastAddress)
+            offShelfSince: b.offShelfSince, lastAddress: b.lastAddress.isEmpty ? nil : b.lastAddress,
+            titleOriginal: b.titleOriginal.isEmpty ? nil : b.titleOriginal,
+            authorsOriginal: b.authorsOriginal.isEmpty ? nil : b.authorsOriginal,
+            language: b.language.isEmpty ? nil : b.language)
     }
 
     func encoded() throws -> Data {
@@ -177,6 +184,8 @@ struct LibraryArchive: Codable {
         b.addedEntries = r.addedEntries ?? ""; b.recordSource = r.recordSource ?? ""
         b.oclcNumber = r.oclcNumber ?? ""; b.callNumberLocal = r.callNumberLocal ?? false
         b.callNumberBasis = r.callNumberBasis ?? ""; b.noLCRecord = r.noLCRecord ?? false
+        b.titleOriginal = r.titleOriginal ?? ""; b.authorsOriginal = r.authorsOriginal ?? ""
+        b.language = r.language ?? ""
         return b
     }
 

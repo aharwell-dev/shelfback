@@ -74,7 +74,7 @@ function catalogForAI(libraryId, query) {
       return { ...b, _address: shelf && bc ? `${bc.code}-${shelf.number}-${String(b.position || 0).padStart(2, "0")} (${bc.name})` : "" };
     });
   const books = rankForAsk(query, all);
-  const lines = books.map((b, i) => [i + 1, [b.title, b.subtitle].filter(Boolean).join(" : "), b.authorsText, b.year, b.lcCallNumber,
+  const lines = books.map((b, i) => [i + 1, [b.title, b.subtitle, b.titleOriginal].filter(Boolean).join(" : "), [b.authorsText, b.authorsOriginal].filter(Boolean).join(" / "), b.year, b.lcCallNumber,
     (b.subjectsText || "").split("|").map((x) => x.trim()).filter(Boolean).join("; "),
     [b.edition, b.publisher].filter(Boolean).join(", "), b._address, b.graphicNotes, b.notes].join(" | "));
   return { text: lines.join("\n"), books, complete: books.length === all.length };

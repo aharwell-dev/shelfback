@@ -697,6 +697,9 @@ final class ScanPipeline {
                                 confidence: r.confidence, box: draft.box, position: 0)
                 book.spineTitle = r.title
                 book.spineAuthors = r.authors.joined(separator: ", ")
+                book.titleOriginal = r.originalTitle ?? ""
+                book.authorsOriginal = (r.originalAuthors ?? []).joined(separator: ", ")
+                book.language = r.language ?? ""
                 if let c = draft.catalog { apply(c, to: book) }
                 else { book.catalogStatus = r.title.isEmpty ? .pending : .notFound }
                 if book.publisher.isEmpty { book.publisher = r.publisher }

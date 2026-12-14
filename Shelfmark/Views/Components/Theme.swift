@@ -101,7 +101,19 @@ struct SpineSwatch: View {
             .overlay(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.18)],
                                     startPoint: .leading, endPoint: .trailing))
             .overlay {
-                if showTitle {
+                if showTitle && Self.isUpright(title) {
+                    // Chinese, Japanese and Korean titles stand upright, one character under the next,
+                    // as they are printed on the spine.
+                    let size = min(width * 0.62, 13)
+                    let fits = max(Int(height * 0.92 / (size * 1.08)), 1)
+                    VStack(spacing: size * 0.08) {
+                        ForEach(Array(title.prefix(fits).enumerated()), id: \.offset) { _, ch in
+                            Text(String(ch)).font(.system(size: size, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(ink)
+                    .frame(width: width, height: height)
+                } else if showTitle {
                     HStack(spacing: 4) {
                         Text(title)
                             .font(.system(size: fontSize, weight: .bold))
@@ -125,6 +137,19 @@ struct SpineSwatch: View {
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .frame(width: width, height: height)
             .shadow(color: .black.opacity(0.4), radius: 1, x: 1, y: 0)
+    }
+
+    /// True when the title is mostly CJK characters (Han, kana, Hangul).
+    static func isUpright(_ s: String) -> Bool {
+        let scalars = s.unicodeScalars.filter { !$0.properties.isWhitespace }
+        guard !scalars.isEmpty else { return false }
+        let cjk = scalars.filter { v in
+            switch v.value {
+            case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0x20000...0x2FA1F: return true
+            default: return false
+            }
+        }.count
+        return cjk * 2 > scalars.count
     }
 }
 

@@ -426,7 +426,8 @@ final class SyncManager {
             "tableOfContents": b.tableOfContents, "catalogNotes": b.catalogNotes, "addedEntries": b.addedEntries,
             "recordSource": b.recordSource, "oclcNumber": b.oclcNumber, "callNumberLocal": b.callNumberLocal,
             "callNumberBasis": b.callNumberBasis, "noLCRecord": b.noLCRecord,
-            "offShelfSince": b.offShelfSince.map(ms) ?? 0, "lastAddress": b.lastAddress
+            "offShelfSince": b.offShelfSince.map(ms) ?? 0, "lastAddress": b.lastAddress,
+            "titleOriginal": b.titleOriginal, "authorsOriginal": b.authorsOriginal, "language": b.language
         ]
     }
 
@@ -435,7 +436,7 @@ final class SyncManager {
     private static let optionalBookKeys: Set<String> = [
         "physicalDescription", "genresText", "tableOfContents", "catalogNotes", "addedEntries",
         "recordSource", "oclcNumber", "callNumberLocal", "callNumberBasis", "noLCRecord",
-        "offShelfSince", "lastAddress"
+        "offShelfSince", "lastAddress", "titleOriginal", "authorsOriginal", "language"
     ]
 
     private func ms(_ d: Date) -> Double { (d.timeIntervalSince1970 * 1000).rounded() }
@@ -575,6 +576,9 @@ final class SyncManager {
             b.offShelfSince = t > 0 ? Date(timeIntervalSince1970: t / 1000) : nil
         }
         if let v = d["lastAddress"] as? String { b.lastAddress = v }
+        if let v = d["titleOriginal"] as? String { b.titleOriginal = v }
+        if let v = d["authorsOriginal"] as? String { b.authorsOriginal = v }
+        if let v = d["language"] as? String { b.language = v }
         b.position = int(d, "position")
         b.boxX0 = dbl(d, "boxX0"); b.boxX1 = dbl(d, "boxX1"); b.boxY0 = dbl(d, "boxY0"); b.boxY1 = dbl(d, "boxY1")
         if let t = (d["dateAdded"] as? NSNumber)?.doubleValue, t > 0 { b.dateAdded = Date(timeIntervalSince1970: t / 1000) }

@@ -108,6 +108,10 @@ struct LibrarianService {
       lc_call_number empty and set call_number_source to "None" (the owner's app assigns a local \
       number itself).
     - physical_description as in MARC 300, e.g. "24 pages : illustrations ; 38 cm".
+    - Books in non-Latin scripts: title, subtitle, authors and author_heading in ALA-LC \
+      romanization, as the Library of Congress records them in the 245 and 100 fields (Hanyu \
+      Pinyin for Chinese, e.g. "Zhongguo jian zhu shi"), never a translation. Search the catalogs \
+      with the romanized form as well as the original script.
     - notes: general notes as in MARC 500 (one string each); contents: the contents note as in \
       MARC 505, with " -- " between parts.
     - genres: Library of Congress Genre/Form Terms (LCGFT), e.g. "Exhibition catalogs".

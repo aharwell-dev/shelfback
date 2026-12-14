@@ -271,7 +271,7 @@ function labelLines(c) {
   if (!m) return c ? [c] : [];
   return [m[1], m[2], m[3] || "", ...m[4].split(" ")].filter(Boolean);
 }
-const searchBlob = (b) => [b.title, b.subtitle, b.authorsText, b.authorHeading, b.spineText, b.publisher, b.edition, b.year,
+const searchBlob = (b) => [b.title, b.subtitle, b.authorsText, b.authorHeading, b.titleOriginal, b.authorsOriginal, b.language, b.spineText, b.publisher, b.edition, b.year,
   b.isbn, b.lccn, b.lcCallNumber, b.subjectsText, address(b), b.notes, b.genresText, b.catalogNotes, b.tableOfContents, b.addedEntries,
   b.physicalDescription, b.oclcNumber].join(" ").toLowerCase();
 
@@ -709,6 +709,7 @@ function viewBook(main, uid) {
       ${spine(b, 50, 210)}
       <div style="flex:1;min-width:0">
         <h1>${esc(b.title || "Unidentified spine")}</h1>
+        ${b.titleOriginal ? `<p style="font-size:22px;margin-top:6px">${esc(b.titleOriginal)}${b.authorsOriginal ? ` <span class="muted" style="font-size:15px">${esc(b.authorsOriginal)}</span>` : ""}</p>` : ""}
         ${b.subtitle ? `<p class="muted" style="font-size:17px;margin-top:6px">${esc(b.subtitle)}</p>` : ""}
         ${b.authorsText ? `<p class="muted" style="font-size:20px;margin-top:8px">${esc(b.authorsText)}</p>` : ""}
         <div style="display:flex;gap:14px;align-items:center;margin-top:16px;flex-wrap:wrap">${badge(address(b), true)}

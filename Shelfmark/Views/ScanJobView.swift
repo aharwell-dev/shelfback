@@ -647,6 +647,9 @@ private struct DraftRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.displayTitle).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(draft.reading.title.isEmpty ? Theme.inkMuted : Theme.ink).lineLimit(2)
+                if let original = draft.reading.originalTitle, !original.isEmpty {
+                    Text(original).font(.system(size: 14)).lineLimit(1)
+                }
                 if !draft.displayAuthors.isEmpty {
                     Text(draft.displayAuthors).font(.caption).foregroundStyle(Theme.inkMuted).lineLimit(1)
                 }
