@@ -31,6 +31,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Shelfmark
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Andrei Harwell. All rights reserved."
         INFOPLIST_KEY_NSCameraUsageDescription: "Shelfmark photographs your bookshelves to read the spines and catalog your books."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Video capture of shelves may record audio; Shelfmark does not use it."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Shelfmark can sync with a Shelfmark server on your local network."

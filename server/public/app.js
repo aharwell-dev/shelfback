@@ -1287,6 +1287,10 @@ function viewSettings(main) {
         <p class="muted" style="font-size:14px;line-height:1.55;margin-top:12px">Each library on your iPhone is separate. To add one here, switch to it on the iPhone, tap Sign in a browser under Settings › Web companion, and enter the code.</p>
         <button class="btn ghost" style="margin-top:12px" data-act="add-library">Add a library</button></div>
       <div class="card" id="usage-card"><div class="label" style="margin-bottom:10px">Claude usage</div><p class="muted" style="font-size:14px">Loading…</p></div>
+      <div class="card"><div class="label" style="margin-bottom:10px">About</div>
+        <p style="font-size:14px;line-height:1.55"><b>Shelfmark</b>, a finding aid for a home library. Designed and created by Andrei Harwell.</p>
+        <p style="font-size:14px;line-height:1.55;margin-top:8px">© 2026${new Date().getFullYear() > 2026 ? `–${new Date().getFullYear()}` : ""} Andrei Harwell. All rights reserved.</p>
+        <p class="muted" style="font-size:13px;line-height:1.55;margin-top:8px">Shelfmark, its iPhone app, web companion and server software may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you. Catalog records come from the Library of Congress, Open Library, Google Books, HathiTrust and other library catalogs, under their own terms. Spine reading, catalog research and Ask use Claude, by Anthropic.</p></div>
     </div></div>`;
   loadUsage();
 }

@@ -254,6 +254,9 @@ struct SettingsView: View {
                 WebCompanionSection()
 
                 Section("About") {
+                    NavigationLink { AboutView() } label: {
+                        LabeledContent("About Shelfmark", value: "Version \(AboutView.version)")
+                    }
                     LabeledContent("Books", value: "\(bookCount)")
                         .onAppear { bookCount = (try? context.fetchCount(FetchDescriptor<Book>())) ?? 0 }
                     LabeledContent("Address format", value: "Room–Cluster–Case–Shelf–Book")
@@ -781,5 +784,49 @@ struct UsageView: View {
     private func tokens(_ n: Int) -> String {
         n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000)
             : n >= 1_000 ? String(format: "%.1fk", Double(n) / 1_000) : "\(n)"
+    }
+}
+
+
+// MARK: - About
+
+/// Authorship, copyright and credits.
+struct AboutView: View {
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "–"
+        let b = info?["CFBundleVersion"] as? String ?? ""
+        return b.isEmpty || b == v ? v : "\(v) (\(b))"
+    }
+
+    private static let year = Calendar.current.component(.year, from: .now)
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Shelfmark").font(Theme.display(34))
+                    Text("A finding aid for a home library").font(.callout).foregroundStyle(Theme.inkMuted)
+                    Text("Version \(Self.version)").font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
+                }
+                .padding(.vertical, 6)
+            }
+            Section("Author") {
+                Text("Designed and created by Andrei Harwell.")
+            }
+            Section("Copyright") {
+                Text("© 2026\(Self.year > 2026 ? "–\(Self.year)" : "") Andrei Harwell. All rights reserved.")
+                Text("Shelfmark, its iPhone app, web companion and server software are the work of Andrei Harwell and may not be copied, modified or distributed without permission. Your catalog, photographs and notes belong to you.")
+                    .font(.footnote).foregroundStyle(Theme.inkMuted)
+            }
+            Section("Credits") {
+                Text("Catalog records come from the Library of Congress, Open Library, Google Books, HathiTrust and other library catalogs, under their own terms. Spine reading, catalog research and Ask use Claude, by Anthropic. Call numbers follow the Library of Congress Classification; descriptions follow RDA and MARC 21.")
+                    .font(.footnote)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
