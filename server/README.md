@@ -41,6 +41,7 @@ Set these environment variables:
 | `PUBLIC_URL` | The server's public address, e.g. `https://shelfmark.example.org`. Used in the sign-in links. |
 | `APPLE_AUDIENCES` | Bundle IDs whose Sign in with Apple tokens are accepted (default `com.andreiharwell.shelfmark`). |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Optional. A Sign in with Apple key (.p8) from the Apple Developer site, so that deleting an account also removes Shelfmark from the person's Apple ID settings. `APPLE_PRIVATE_KEY` may hold the key's text instead of a file path. Keep the .p8 file private. |
+| `APPLE_WEB_CLIENT_ID` | Optional. The Services ID for Sign in with Apple on the website, e.g. `com.andreiharwell.shelfmark.web`. Needs `PUBLIC_URL` with HTTPS; see "Sign in with Apple on the web" below. |
 | `PASSKEY_RP_ID` | Optional. The domain passkeys belong to; defaults to the host name in `PUBLIC_URL`. Passkeys need HTTPS (or `localhost`). |
 | `DATA_DIR` | Where to store the database and photos (default `./data`; `/data` in the container). |
 | `PORT` | Port to listen on (default 8787). |
@@ -56,6 +57,14 @@ Back up the data volume like any other important files. It holds every library's
 - **Accounts.** On the iPhone, Settings › Account signs in with Apple. Libraries then belong to the account: signing in on another iPhone downloads them, and a code from Settings › Account signs a browser in to every library at once. That browser can add a passkey (Face ID, Touch ID or a security key) and use it to sign in afterward without a code. Libraries connected without an account keep working as before.
 - **Records.** Every bookcase, shelf, photo and book has a permanent identifier. Each side sends what has changed since the last sync. When the same book was edited in two places, the most recent edit wins.
 - **Security.** Tokens are stored on the server only as hashes. Each library is visible only to its own devices and browsers.
+
+## Sign in with Apple on the web
+
+With this set up, people sign in to the web companion with the same Apple ID they use in the iPhone app, with no code. Apple allows it only on a real domain over HTTPS (not `localhost` or a `.local` address), so set it up once the server has its public address.
+
+1. On developer.apple.com, go to **Certificates, Identifiers & Profiles › Identifiers**, click **+**, choose **Services IDs**, and register one, e.g. `com.andreiharwell.shelfmark.web` with the description "Shelfmark web".
+2. Open it, check **Sign in with Apple**, and click **Configure**. For **Primary App ID** choose `com.andreiharwell.shelfmark` (so the web and the iPhone see the same person as the same account). Under **Domains and Subdomains** enter the server's domain, e.g. `shelfmark.example.org`; under **Return URLs** enter its address with a trailing slash, e.g. `https://shelfmark.example.org/`. Save, then Continue and Save again.
+3. On the server, set `APPLE_WEB_CLIENT_ID` to the Services ID and `PUBLIC_URL` to the HTTPS address, and restart. A **Sign in with Apple** button appears on the web sign-in page.
 
 ## API (for reference)
 

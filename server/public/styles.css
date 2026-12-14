@@ -51,6 +51,7 @@ h1.title { font: 900 40px var(--display); letter-spacing: -.6px; margin-bottom: 
 .btn:hover { filter: brightness(1.08); }
 .btn:active { transform: scale(.97); }
 .btn.ghost { background: var(--raised); color: var(--ink); }
+.btn.apple { background: #fff; color: #000; font-weight: 600; }
 .btn.danger { background: var(--raised); color: var(--red); }
 .btn.small { padding: 7px 13px; font-size: 13px; border-radius: 9px; }
 .btn[disabled] { opacity: .45; pointer-events: none; }

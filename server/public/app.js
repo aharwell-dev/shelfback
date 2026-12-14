@@ -528,9 +528,10 @@ function renderSignIn(code = "") {
     <p class="muted" style="margin-top:6px">${state.token ? "Add another of your libraries to this browser." : "Your shelves, indexed, on the web."}</p>
     <form id="signin"><input class="codein" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000-000" value="${esc(code)}">
     <button class="btn" style="width:100%">Sign in</button></form>
+    ${state.health.appleWeb ? `<button class="btn apple" id="apple-signin" style="width:100%;margin-top:10px">Sign in with Apple</button>` : ""}
     ${passkeysSupported() ? `<button class="btn ghost" id="passkey-signin" style="width:100%;margin-top:10px">Sign in with a passkey</button>` : ""}
     <p id="signin-msg" class="muted" style="margin-top:12px;min-height:20px"></p>
-    <div class="steps">If you've added a passkey for your Shelfmark account, use it to sign in. Otherwise, to get a code: open <b>Shelfmark</b> on your iPhone, go to <b>Settings › Account</b> (or <b>Settings › Web companion</b> for a single library) and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
+    <div class="steps">${state.health.appleWeb ? "Sign in with the same Apple ID you use in Shelfmark on your iPhone, or with a passkey. " : "If you've added a passkey for your Shelfmark account, use it to sign in. "}Otherwise, to get a code: open <b>Shelfmark</b> on your iPhone, go to <b>Settings › Account</b> (or <b>Settings › Web companion</b> for a single library) and tap <b>Sign in a browser</b>. Codes last ten minutes. You can also send yourself the sign-in link from the same screen.</div>
     ${state.token ? `<p style="margin-top:14px"><a class="signal" href="#/catalog">Cancel</a></p>` : ""}
   </div></div>`;
   const submit = async (e) => {
@@ -551,6 +552,11 @@ function renderSignIn(code = "") {
     } catch (err) { $("#signin-msg").textContent = err.message; }
   };
   $("#signin").addEventListener("submit", submit);
+  $("#apple-signin")?.addEventListener("click", async () => {
+    $("#signin-msg").textContent = "Signing in with Apple…";
+    try { await signedInToAccount(await appleSignIn()); }
+    catch (err) { $("#signin-msg").textContent = /popup_closed|user_cancelled/.test(err?.error || err?.message || "") ? "" : (err.message || err.error || "Sign in with Apple didn't finish."); }
+  });
   $("#passkey-signin")?.addEventListener("click", async () => {
     $("#signin-msg").textContent = "Waiting for your passkey…";
     try { await signedInToAccount(await passkeySignIn()); }
@@ -630,6 +636,26 @@ function endAccountSession() {
 // WebAuthn sends binary fields; the server speaks base64url.
 const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0)).buffer;
 const toB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** Sign in with Apple on the website, through Apple's own script and pop-up window. */
+function loadAppleScript() {
+  if (window.AppleID) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = Object.assign(document.createElement("script"), {
+      src: "https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js", onload: resolve,
+      onerror: () => reject(new Error("Couldn't reach Apple. Check your connection and try again.")) });
+    document.head.appendChild(s);
+  });
+}
+async function appleSignIn() {
+  const [start] = await Promise.all([accountAPI("/api/auth/apple/web/start", { method: "POST" }), loadAppleScript()]);
+  AppleID.auth.init({ clientId: start.clientId, scope: "name email", redirectURI: start.redirectURI, nonce: start.nonce, usePopup: true });
+  const r = await AppleID.auth.signIn();
+  const n = r.user?.name;
+  return accountAPI("/api/auth/apple/web", { method: "POST", body: {
+    challengeId: start.challengeId, identityToken: r.authorization.id_token,
+    name: n ? [n.firstName, n.lastName].filter(Boolean).join(" ") : "" } });
+}
 
 async function passkeySignIn() {
   const { challengeId, options } = await accountAPI("/api/passkeys/login/options", { method: "POST" });
@@ -1840,6 +1866,6 @@ document.addEventListener("click", (e) => {
 /* ============================================================
    Start
    ============================================================ */
-fetch("/api/health").then((r) => r.json()).then((h) => { state.health = h; if (state.token) render(); }).catch(() => {});
+fetch("/api/health").then((r) => r.json()).then((h) => { state.health = h; if (state.token || (h.appleWeb && !$("#code")?.value)) render(); }).catch(() => {});
 render();
 if (state.token) { sync(); refreshLibraryName(); }

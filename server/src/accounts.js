@@ -1,12 +1,18 @@
 // Accounts: the iPhone signs in with Apple; browsers sign in with a passkey (or, the first time, a
 // code from the iPhone). An account owns libraries; each device still syncs a library with that
 // library's own token, which the account hands out.
+import crypto from "node:crypto";
 import {
   generateRegistrationOptions, verifyRegistrationResponse,
   generateAuthenticationOptions, verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
 import * as store from "./db.js";
 import { verifyIdentityToken, refreshTokenFor, revoke } from "./apple.js";
+
+/** The Services ID for Sign in with Apple on the website (blank: the web button is hidden). Apple
+ *  allows it only on a registered HTTPS domain, so it needs PUBLIC_URL too. */
+export const APPLE_WEB_CLIENT_ID = process.env.APPLE_WEB_CLIENT_ID || "";
+export const appleWebConfigured = () => !!(APPLE_WEB_CLIENT_ID && (process.env.PUBLIC_URL || "").startsWith("https://"));
 
 const RP_NAME = "Shelfmark";
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -41,6 +47,24 @@ export function accountRoutes(readJSON) {
       if (refresh) store.setAppleRefresh(user.id, refresh);
       return { sessionToken: store.issueSession(user.id, "iPhone"), user: publicUser(user), created: user.created,
                libraries: store.userLibraries(user.id) };
+    }],
+
+    // Sign in with Apple on the website: a one-time nonce first, then Apple's token for it.
+    ["POST", /^\/api\/auth\/apple\/web\/start$/, async () => {
+      if (!appleWebConfigured()) throw err(404, "Sign in with Apple isn't set up for this website.");
+      const nonce = crypto.randomUUID();
+      return { clientId: APPLE_WEB_CLIENT_ID, redirectURI: `${new URL(process.env.PUBLIC_URL).origin}/`, nonce,
+               challengeId: store.saveChallenge(nonce) };
+    }],
+
+    ["POST", /^\/api\/auth\/apple\/web$/, async (req) => {
+      if (!appleWebConfigured()) throw err(404, "Sign in with Apple isn't set up for this website.");
+      const b = await readJSON(req);
+      const ch = store.takeChallenge(b.challengeId);
+      if (!ch) throw err(400, "That sign-in took too long. Try again.");
+      const claims = await verifyIdentityToken(b.identityToken, { nonce: ch.challenge, audiences: [APPLE_WEB_CLIENT_ID] });
+      const user = store.appleUser(claims.sub, { email: claims.email || "", name: String(b.name || "").slice(0, 120) });
+      return store.signInBrowser(user.id, "Browser (Apple)");
     }],
 
     ["GET", /^\/api\/account$/, async (req) => {

@@ -8,7 +8,7 @@ import * as store from "./db.js";
 import { lookup, findCandidates } from "./catalog.js";
 import { askCatalog, readCover, claudeAvailable, ClaudeUnavailable } from "./claude.js";
 import { rankForAsk } from "./ask.js";
-import { accountRoutes } from "./accounts.js";
+import { accountRoutes, appleWebConfigured } from "./accounts.js";
 import { aggregate, setUsageRecorder, withLibrary } from "./usage.js";
 import { researchCache } from "./catalog.js";
 
@@ -82,7 +82,7 @@ function catalogForAI(libraryId, query) {
 }
 
 const routes = [
-  ["GET", /^\/api\/health$/, async () => ({ ok: true, claude: claudeAvailable(), signupCodeRequired: !!SIGNUP_CODE })],
+  ["GET", /^\/api\/health$/, async () => ({ ok: true, claude: claudeAvailable(), signupCodeRequired: !!SIGNUP_CODE, appleWeb: appleWebConfigured() })],
 
   // The iPhone creates a library and receives its device token.
   ["POST", /^\/api\/libraries$/, async (req) => {

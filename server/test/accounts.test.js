@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "shelfmark-accounts-"));
+process.env.APPLE_WEB_CLIENT_ID = "com.andreiharwell.shelfmark.web";
+process.env.PUBLIC_URL = "https://shelfmark.example.org";
 const store = await import("../src/db.js");
 const { appleKeys, verifyIdentityToken } = await import("../src/apple.js");
 const { accountRoutes } = await import("../src/accounts.js");
@@ -74,7 +76,24 @@ test("accounts: sign in, claim a library, hand out tokens, browser codes, delete
 
 test("passkeys: login options are issued and challenges are single-use", async () => {
   const r = await call("POST", "/api/passkeys/login/options");
-  assert.equal(r.options.rpId, "localhost");
+  assert.equal(r.options.rpId, "shelfmark.example.org");   // from PUBLIC_URL
   assert.ok(store.takeChallenge(r.challengeId));
   assert.equal(store.takeChallenge(r.challengeId), null);
+});
+
+test("apple on the web: nonce from the server, token for the Services ID, same account as the iPhone", async () => {
+  const phone = await call("POST", "/api/auth/apple", { body: { identityToken: appleToken(claims({ sub: "web.1" })), nonce: "n1", name: "W" } });
+  const lib = store.createLibrary("Web lib");
+  await call("POST", "/api/account/libraries/claim", { token: phone.sessionToken, body: { libraryToken: lib.token } });
+  const start = await call("POST", "/api/auth/apple/web/start");
+  assert.equal(start.redirectURI, "https://shelfmark.example.org/");
+  const webToken = appleToken(claims({ sub: "web.1", aud: "com.andreiharwell.shelfmark.web", nonce: start.nonce }));
+  const r = await call("POST", "/api/auth/apple/web", { body: { challengeId: start.challengeId, identityToken: webToken } });
+  assert.equal(r.user.id, phone.user.id);
+  assert.equal(r.libraries[0].name, "Web lib");
+  // The nonce is single-use, and an iPhone-audience token is refused on the web.
+  await assert.rejects(call("POST", "/api/auth/apple/web", { body: { challengeId: start.challengeId, identityToken: webToken } }), { status: 400 });
+  const s2 = await call("POST", "/api/auth/apple/web/start");
+  await assert.rejects(call("POST", "/api/auth/apple/web", { body: { challengeId: s2.challengeId,
+    identityToken: appleToken(claims({ sub: "web.1", nonce: s2.nonce })) } }), /different app/);
 });
