@@ -1,7 +1,8 @@
 // Shelfback web companion. Plain JavaScript, no build step.
 // Data comes from the Shelfback server, which syncs with the iPhone app.
 // MARC records and call-number rules are shared with the server (and match the iPhone app).
-import { normalizeCallNumber, buildRecord, marcText, normalizeAddedEntries, addedEntriesOf, shelfNeighbors, splitList } from "/marc.js";
+import { normalizeCallNumber, callSortKey, buildRecord, marcText, normalizeAddedEntries, addedEntriesOf, shelfNeighbors, splitList,
+         UNPUBLISHED_FORMS, unpublishedFormOf, isLocalSeries, nextLocalNumber } from "/marc.js";
 
 /* ============================================================
    State, persistence, API
@@ -253,12 +254,7 @@ function surname(b) {
 }
 
 // LC conventions (same rules as the iPhone app and server)
-const classLetters = (c) => (String(c || "").match(/^[A-Za-z]+/) || [""])[0].toUpperCase();
-function callSortKey(call) {
-  const s = normalizeCallNumber(call); if (!s) return "~";
-  const m = s.match(/^([A-Z]+)(\d+(?:\.\d+)?)?(.*)$/); if (!m) return s;
-  return m[1].padEnd(3, " ") + parseFloat(m[2] || "0").toFixed(4).padStart(10, "0") + m[3].replace(/\s/g, "");
-}
+const classLetters = (c) => (isLocalSeries(c) ? "" : (String(c || "").match(/^[A-Za-z]+/) || [""])[0].toUpperCase());
 /** Plain ordinal comparison, so books without a call number ("~") sort after every class. */
 const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
 function normalizeSubjects(list) {
@@ -289,7 +285,7 @@ const splitNames = (s) => String(s || "").split(",").map((x) => x.trim()).filter
 
 /** Why a book's record looks like it's for a different book than its spine, or null. Confirmed books are trusted. */
 function mismatch(b) {
-  if (b.verified || b.noLCRecord || !b.title || statusOf(b) === "pending") return null;
+  if (b.verified || b.noLCRecord || b.unpublished || !b.title || statusOf(b) === "pending") return null;
   const rec = `${b.title} ${b.subtitle || ""}`;
   if (b.spineTitle) {
     if (titleScore(b.spineTitle, rec) < 0.5 && titleScore(b.title, b.spineTitle) < 0.5) return `Spine reads “${b.spineTitle}”`;
@@ -305,7 +301,8 @@ function mismatch(b) {
 const BLANK = { title: "", subtitle: "", authorsText: "", authorHeading: "", publisher: "", edition: "", publicationPlace: "", year: "",
                 isbn: "", lccn: "", lcCallNumber: "", lcClass: "", callNumberSource: "", subjectsText: "", catalogSource: "", catalogURL: "",
                 physicalDescription: "", genresText: "", tableOfContents: "", catalogNotes: "", addedEntries: "", recordSource: "", oclcNumber: "",
-                callNumberLocal: false, callNumberBasis: "", noLCRecord: false };
+                callNumberLocal: false, callNumberBasis: "", noLCRecord: false, unpublished: false, unpublishedFormRaw: "", titleDevised: false };
+const LOCAL_BASIS = "Local series for unpublished items";
 const LOCAL_CALL_FIELDS = ["lcCallNumber", "lcClass", "callNumberSource", "callNumberLocal", "callNumberBasis", "noLCRecord", "catalogStatusRaw"];
 
 /** Looks a book up again from its spine (title and author verified, LC last) and replaces its record. */
@@ -382,6 +379,7 @@ function spine(b, w, h, { cls = "", title = true, author = true } = {}) {
   return `<div class="sw ${cls}" data-book="${b.uid}" style="width:${w.toFixed(2)}px;height:${h.toFixed(2)}px;background:linear-gradient(90deg,rgba(255,255,255,.10),transparent 45%,rgba(0,0,0,.18)),${color}">${label}</div>`;
 }
 const statusDot = (b) => {
+  if (b.unpublished) return `<span class="status unpublished"><i></i>Unpublished</span>`;
   const s = statusOf(b);
   const t = catalogedLocally(b) && s !== "pending" ? "Cataloged without LC record"
     : { matched: "LC record", partial: "Partial record", notFound: "No LC record", pending: "Not cataloged" }[s] || s;
@@ -452,7 +450,7 @@ function renderSide(name) {
   const top = { book: "catalog", subject: "subjects", genre: "subjects", bookcase: "finder", check: "settings" }[name] || name;
   const items = [["catalog", "Catalog"], ["finder", "Finder"], ["subjects", "Subjects"], ["review", "Review"], ["settings", "Settings"]];
   $(".side").innerHTML = `
-    <div class="brand">Shelf<span>mark</span></div>
+    <div class="brand">Shelf<span>back</span></div>
     ${librarySwitcher()}
     ${items.map(([k, l]) => `<a class="nav ${top === k ? "on" : ""}" href="#/${k}">${icon[k]}<span>${l}</span></a>`).join("")}
     <div class="grow"></div>
@@ -524,7 +522,7 @@ function renderSignIn(code = "") {
   const palette = ["#B23A2E", "#E8DCC0", "#1F3A5F", "#FF5A1F", "#2E2E2E", "#6B8F71"];
   $("#app").innerHTML = `<div class="signin"><div class="box">
     <div class="minis">${palette.map((c, i) => `<div class="sw" style="width:${20 + (i % 3) * 6}px;height:${80 + (i * 37) % 40}px;background:${c}"></div>`).join("")}</div>
-    <h1>Shelf<span>mark</span></h1>
+    <h1>Shelf<span>back</span></h1>
     <p class="muted" style="margin-top:6px">${state.token ? "Add another of your libraries to this browser." : "Your shelves, indexed, on the web."}</p>
     <form id="signin"><input class="codein" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000-000" value="${esc(code)}">
     <button class="btn" style="width:100%">Sign in</button></form>
@@ -872,7 +870,8 @@ function viewBook(main, uid) {
   const b = state.records.book[uid];
   if (!b) { main.innerHTML = `<div class="page"><p class="muted">This book is no longer in the catalog.</p><p><a class="signal" href="#/catalog">Back to the catalog</a></p></div>`; return; }
   const titleStmt = `${esc(b.title || "[Untitled]")}${b.subtitle ? ` : ${esc(b.subtitle)}` : ""}${b.authorsText ? ` / ${esc(b.authorsText)}` : ""}.`;
-  let pub = [b.publicationPlace && `${b.publicationPlace} :`, b.publisher].filter(Boolean).join(" ");
+  // ISBD: "Place : Publisher, Year", leaving out the punctuation of a missing element.
+  let pub = [b.publicationPlace, b.publisher].filter(Boolean).join(" : ");
   if (b.year) pub += pub ? `, ${b.year}` : b.year;
   const imprint = [b.edition, pub && `${pub}.`].filter(Boolean).join(" — ");
   const subjects = subjectsOf(b);
@@ -901,9 +900,10 @@ function viewBook(main, uid) {
       <p>${esc(mismatch(b))}, but the record is for “${esc(b.title)}”.</p>
       <div class="actions"><button class="btn" data-act="fix-one" data-uid="${b.uid}">Look up from spine</button><button class="btn ghost" data-act="identify" data-uid="${b.uid}">Identify</button>
       <button class="btn ghost" data-act="verify" data-uid="${b.uid}">The record is correct</button></div></div>` :
-      !catalogedLocally(b) && (isUnidentified(b) || statusOf(b) === "notFound") ? `<div class="warn" style="margin-bottom:20px"><b>${b.title ? "No catalog record found" : "This spine wasn't identified"}</b>
-      <p>Upload a photo of the cover, title page or copyright page, or type the title and author.</p>
-      <button class="btn" data-act="identify" data-uid="${b.uid}">Identify this book</button></div>` : ""}
+      !catalogedLocally(b) && !b.unpublished && (isUnidentified(b) || statusOf(b) === "notFound") ? `<div class="warn" style="margin-bottom:20px"><b>${b.title ? "No catalog record found" : "This spine wasn't identified"}</b>
+      <p>Upload a photo of the cover, title page or copyright page, or type the title and author. If it was never published, catalog it from the item instead.</p>
+      <div class="actions"><button class="btn" data-act="identify" data-uid="${b.uid}">Identify this book</button>
+      <button class="btn ghost" data-act="unpublished" data-uid="${b.uid}">Not published — one of a kind</button></div></div>` : ""}
     <div class="grid2">
       <div class="card">
         <div style="display:flex;justify-content:space-between;margin-bottom:14px"><span class="label">Catalog record</span>${statusDot(b)}</div>
@@ -912,14 +912,16 @@ function viewBook(main, uid) {
           <div class="entry">${b.authorHeading ? `<b>${esc(b.authorHeading)}</b><br>` : ""}${titleStmt}${imprint ? `<br>${esc(imprint)}` : ""}</div>
         </div>
         ${callNumberNote(b)}
-        <dl class="kv">${[["SOURCE", b.recordSource], ["OCLC", b.oclcNumber], ["ISBN", b.isbn], ["LCCN", b.lccn], ["DESCRIPTION", b.physicalDescription],
-          ["NOTES", splitLines(b.catalogNotes)], ["CONTENTS", b.tableOfContents],
+        <dl class="kv">${[["ITEM", b.unpublished ? `${UNPUBLISHED_FORMS[unpublishedFormOf(b)].label}, not published` : ""], ["SOURCE", b.recordSource], ["OCLC", b.oclcNumber], ["ISBN", b.isbn], ["LCCN", b.lccn], ["DESCRIPTION", b.physicalDescription],
+          ["NOTES", [...(b.titleDevised ? ["Title devised by cataloger."] : []), ...splitLines(b.catalogNotes)]], ["CONTENTS", b.tableOfContents],
           ["OTHER NAMES", addedEntriesOf(b).map((e) => [e.heading, e.relator].filter(Boolean).join(", "))], ["FOUND VIA", b.catalogSource]]
           .filter(([, v]) => v?.length).map(([k, v]) => `<dt>${k}</dt><dd>${Array.isArray(v) ? v.map(esc).join("<br>") : esc(v)}</dd>`).join("")}</dl>
         ${b.catalogURL ? `<p style="margin-top:10px"><a class="signal" target="_blank" rel="noopener" href="${esc(b.catalogURL)}">View source record ↗</a></p>` : ""}
         ${subjects.length ? `<div class="label" style="margin:18px 0 4px">Subjects</div>${subjects.map((s, i) => `<a class="subj" href="#/subject/${encodeURIComponent(s)}"><i>${i + 1}.</i><span>${esc(s)}</span><em class="muted">›</em></a>`).join("")}` : ""}
         ${genresOf(b).length ? `<div class="label" style="margin:16px 0 8px">Genre</div><div class="chips">${genresOf(b).map((g) => `<a class="chip" href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("")}</div>` : ""}
-        ${canAcceptNoLC(b) ? `<div style="margin-top:18px"><button class="btn ghost small" data-act="accept-nolc" data-uid="${b.uid}">Accept — no LC record exists</button></div>` : ""}
+        ${canAcceptNoLC(b) || canMarkUnpublished(b) ? `<div class="actions" style="margin-top:18px">
+          ${canAcceptNoLC(b) ? `<button class="btn ghost small" data-act="accept-nolc" data-uid="${b.uid}">Accept — no LC record exists</button>` : ""}
+          ${canMarkUnpublished(b) ? `<button class="btn ghost small" data-act="unpublished" data-uid="${b.uid}">Not published — one of a kind</button>` : ""}</div>` : ""}
         <details class="marc"><summary>MARC view</summary><pre>${esc(marcText(buildRecord(b)))}</pre></details>
       </div>
       <div style="display:grid;gap:18px">
@@ -929,8 +931,8 @@ function viewBook(main, uid) {
           <p class="mono muted" style="font-size:11px;margin-top:8px">Identification confidence ${Math.round((b.confidence || 0) * 100)}%</p></div>` : ""}
         ${b.notes ? `<div class="card"><div class="label" style="margin-bottom:6px">Your notes</div><p style="white-space:pre-wrap">${esc(b.notes)}</p></div>` : ""}
         <div class="actions">
-          <button class="btn ghost" data-act="lookup" data-uid="${b.uid}" ${b.title ? "" : "disabled"}>↻ Look up again</button>
-          <button class="btn ghost" data-act="research" data-uid="${b.uid}" ${b.title && state.health.claude ? "" : "disabled"}>◍ Research online</button>
+          ${b.unpublished ? "" : `<button class="btn ghost" data-act="lookup" data-uid="${b.uid}" ${b.title ? "" : "disabled"}>↻ Look up again</button>
+          <button class="btn ghost" data-act="research" data-uid="${b.uid}" ${b.title && state.health.claude ? "" : "disabled"}>◍ Research online</button>`}
           <button class="btn ghost" data-act="identify" data-uid="${b.uid}">Identify by cover</button>
           <button class="btn danger" data-act="delete" data-uid="${b.uid}">Delete</button>
         </div>
@@ -944,13 +946,20 @@ const splitLines = (s) => String(s || "").split("\n").map((x) => x.trim()).filte
 /** "LC" or "Assigned locally" (with how it was reached) under the call number; other sources as before. */
 function callNumberNote(b) {
   if (!b.lcCallNumber) return "";
+  if (isLocalSeries(b.lcCallNumber)) return `<p class="cnnote">Local series</p>`;
   if (b.callNumberLocal) return `<p class="cnnote">Assigned locally${b.callNumberBasis ? ` <span class="muted">· ${esc(b.callNumberBasis)}</span>` : ""}</p>`;
   if (b.callNumberSource === "Library of Congress") return `<p class="cnnote">LC</p>`;
   return b.callNumberSource ? `<p class="cnnote" style="color:${/proposed/i.test(b.callNumberSource) ? "var(--yellow)" : "var(--muted)"}">Call number: ${esc(b.callNumberSource)}</p>` : "";
 }
 /** Identified, without an LC call number, and not already accepted or numbered locally. */
 const canAcceptNoLC = (b) => !!b.title && statusOf(b) !== "pending" && (!b.lcCallNumber || b.callNumberSource !== "Library of Congress")
-  && !b.noLCRecord && !b.callNumberLocal;
+  && !b.noLCRecord && !b.callNumberLocal && !b.unpublished;
+/** Nothing found for it (or LC has no record), and not already marked unpublished. */
+const canMarkUnpublished = (b) => !b.unpublished && b.callNumberSource !== "Library of Congress"
+  && (isUnidentified(b) || statusOf(b) === "notFound" || !!b.noLCRecord);
+/** Marks a book as never published (the iPhone app's Book.markUnpublished). */
+const unpublishedPatch = (b, form) => ({ unpublished: true, unpublishedFormRaw: form, noLCRecord: true,
+  ...(b.recordSource ? {} : { recordSource: "From the item" }), ...(b.title ? { catalogStatusRaw: "matched" } : {}) });
 
 /** The spine cut from its shelf photo, with neighbours dimmed. */
 function cropHTML(b, height) {
@@ -1344,6 +1353,8 @@ function viewReview(main, arg) {
         ${b.lcCallNumber ? `<p style="margin-top:10px"><span class="mono signal" style="font-weight:700;font-size:18px">${esc(b.lcCallNumber)}</span> <span class="muted" style="font-size:12px">${esc(b.callNumberSource || "")}</span></p>` : ""}
         ${b.spineText ? `<p class="muted" style="font-style:italic;font-size:13px;margin-top:10px">Spine: “${esc(b.spineText)}”</p>` : ""}
         ${isUnidentified(b) ? `<p style="color:var(--yellow);font-size:13px;margin-top:10px">Not identified. Use Identify to upload the cover or type the title.</p>` : ""}
+        ${b.unpublished ? `<p class="muted" style="font-size:13px;margin-top:10px">${esc(UNPUBLISHED_FORMS[unpublishedFormOf(b)].label)}, not published</p>`
+          : canMarkUnpublished(b) ? `<p style="margin-top:10px"><a class="signal" href="javascript:void 0" data-act="unpublished" data-uid="${b.uid}" style="font-size:13px;font-weight:600">Never published? Catalog it from the item</a></p>` : ""}
         <button class="btn" style="width:100%;margin-top:16px" data-act="review-confirm" data-uid="${b.uid}">✓ ${isUnidentified(b) ? "Confirm as is" : "Correct"}</button>
         <div class="actions" style="margin-top:10px">
           <button class="btn ghost" data-act="review-prev">‹</button>
@@ -1519,14 +1530,19 @@ function modal(html, onMount) {
 
 function openEditor(uid) {
   const b = state.records.book[uid]; if (!b) return;
-  const f = (k, label, ph = "") => `<label class="f">${label}</label><input class="field" name="${k}" value="${esc(b[k] || "")}" placeholder="${esc(ph)}">`;
+  const f = (k, label, ph = "") => `<div><label class="f">${label}</label><input class="field" name="${k}" value="${esc(b[k] || "")}" placeholder="${esc(ph)}"></div>`;
   const t = (k, label, rows, value, ph = "") => `<label class="f">${label}</label><textarea class="field" name="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(value || "")}</textarea>`;
   modal(`<h3>Edit book</h3><p class="muted" style="font-size:13px">${esc(address(b))}</p>
     <form id="edit">
       ${f("title", "Title")}${f("subtitle", "Subtitle")}
       <div class="two">${f("authorsText", "Authors (display form)")}${f("authorHeading", "Main entry", "Jacobs, Jane, 1916-2006")}</div>
-      <div class="two">${f("edition", "Edition", "1st ed.")}${f("publicationPlace", "Place of publication")}</div>
-      <div class="two">${f("publisher", "Publisher")}${f("year", "Year")}</div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="unpublished" ${b.unpublished ? "checked" : ""}> Not published — one of a kind</label>
+      <div id="unpub" ${b.unpublished ? "" : "hidden"}><div class="two"><div><label class="f">Kind</label><select class="field" name="unpublishedFormRaw">
+        ${Object.entries(UNPUBLISHED_FORMS).map(([k, v]) => `<option value="${k}" ${(unpublishedFormOf(b) || "papers") === k ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</select></div>
+        <div><label class="check" style="margin-top:30px"><input type="checkbox" name="titleDevised" ${b.titleDevised ? "checked" : ""}> Title devised, not on the item</label></div></div>
+        <p class="muted" style="font-size:12.5px;margin-top:6px">Cataloged from the item and never looked up. The record gives where and when it was made, not a publisher.</p></div>
+      <div class="two">${f("edition", "Edition", "1st ed.")}${f("publicationPlace", b.unpublished ? "Place made" : "Place of publication")}</div>
+      <div class="two">${f("publisher", b.unpublished ? "Producer, if any" : "Publisher")}${f("year", b.unpublished ? "Date made" : "Year")}</div>
       ${f("physicalDescription", "Description", "e.g. 24 pages : illustrations ; 38 cm")}
       <div class="two"><div>${f("lcCallNumber", "LC call number", "HT167.J3 1961")}
         <label class="check"><input type="checkbox" name="callNumberLocal" ${b.callNumberLocal ? "checked" : ""}> Assigned locally</label></div>
@@ -1547,10 +1563,11 @@ function openEditor(uid) {
       <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div>
     </form>`, (m, close) => {
     const form = m.querySelector("#edit");
+    form.unpublished.addEventListener("change", () => { m.querySelector("#unpub").hidden = !form.unpublished.checked; });
     m.querySelector("#assign").addEventListener("click", () => {
       // The sheet works from what's in the editor now, and fills its result back in.
       const d = Object.fromEntries(new FormData(form).entries());
-      const draft = { title: d.title.trim(), subtitle: d.subtitle.trim(), year: d.year.trim(), authorHeading: d.authorHeading.trim(),
+      const draft = { title: d.title.trim(), subtitle: d.subtitle.trim(), year: d.year.trim(), authorHeading: d.authorHeading.trim(), unpublished: !!d.unpublished,
         subjectsText: normalizeSubjects(d.subjects.split(/\n|\|/)).join(" | "), genresText: splitList(d.genresText).join(" | ") };
       openAssign(uid, { draft, onDone: (p) => {
         form.lcCallNumber.value = p.lcCallNumber; form.callNumberLocal.checked = true;
@@ -1570,11 +1587,12 @@ function openEditor(uid) {
         physicalDescription: d.physicalDescription.trim(), genresText: splitList(d.genresText).join(" | "),
         addedEntries: normalizeAddedEntries(d.addedEntries), catalogNotes: splitLines(d.catalogNotes).join("\n"),
         tableOfContents: d.tableOfContents.trim(), recordSource: d.recordSource.trim(), oclcNumber: d.oclcNumber.replace(/\D/g, ""),
-        callNumberLocal: local };
+        callNumberLocal: local, unpublished: !!d.unpublished, titleDevised: !!d.titleDevised };
       if (local) patch.callNumberSource = "Assigned locally";
       else if (b.callNumberLocal) Object.assign(patch, { callNumberSource: call ? "Entered by hand" : "", callNumberBasis: "" });
       else if (call && call !== b.lcCallNumber && !b.callNumberSource) patch.callNumberSource = "Entered by hand";
       if (call) patch.catalogStatusRaw = "matched";
+      if (patch.unpublished) Object.assign(patch, unpublishedPatch({ ...b, ...patch }, d.unpublishedFormRaw));
       update("book", uid, patch); close(); toast("Saved");
     });
   });
@@ -1589,6 +1607,9 @@ function openAssign(uid, { accept = false, draft = null, onDone = null } = {}) {
   const book = { ...clean(b0), uid, ...(draft || {}) };
   let options = [], sel = -1, basis = "";
   modal(`<h3>Assign call number</h3><p class="muted" style="font-size:13px">${esc([book.title, book.subtitle].filter(Boolean).join(" : "))}</p>
+    ${book.unpublished ? `<div class="label" style="margin-top:16px">Local series</div>
+    <label class="opt" id="localopt" style="margin-top:6px"><input type="radio" name="opt"><span class="os"><i>Next in the series</i></span>
+      <span class="mono signal">→ ${esc(nextLocalNumber(books().filter((x) => x.uid !== uid)))}</span><span class="muted oc">shelved after the LC classes</span></label>` : ""}
     <div class="label" style="margin-top:16px">Main subject</div>
     <div id="opts" style="margin-top:6px"><p class="muted" style="font-size:13.5px"><span class="spinner"></span>&nbsp; Searching Library of Congress records for each subject…</p></div>
     <div class="label" style="margin-top:16px">Shelf neighbors</div>
@@ -1621,7 +1642,11 @@ function openAssign(uid, { accept = false, draft = null, onDone = null } = {}) {
         : `<p class="muted" style="font-size:13.5px">This book has no subjects or main entry to base a number on. Type one below.</p>`);
       m.querySelectorAll("[data-opt]").forEach((r) => r.addEventListener("change", () => choose(Number(r.dataset.opt))));
     };
-    input.addEventListener("input", () => { basis = "Entered by hand"; refresh(); });
+    input.addEventListener("input", () => { basis = isLocalSeries(input.value) ? LOCAL_BASIS : "Entered by hand"; refresh(); });
+    m.querySelector("#localopt")?.addEventListener("change", () => {
+      sel = -1; m.querySelectorAll("[data-opt]").forEach((r) => r.classList.remove("on"));
+      input.value = nextLocalNumber(books().filter((x) => x.uid !== uid)); basis = LOCAL_BASIS; refresh();
+    });
     confirmBtn.addEventListener("click", () => {
       const call = normalizeCallNumber(input.value); if (!call) return;
       const chosen = options[sel]?.subject;
@@ -1635,14 +1660,67 @@ function openAssign(uid, { accept = false, draft = null, onDone = null } = {}) {
       onDone?.(patch);
     });
     api("/api/call-number-options", { method: "POST", body: { book } })
-      .then((r) => { options = r.options || []; draw(); if (options.length) choose(r.proposed ?? 0); })
+      .then((r) => { options = r.options || []; draw(); if (options.length && !isLocalSeries(input.value)) choose(r.proposed ?? 0); })
       .catch((e) => {
         const subjects = subjectsOf(book).slice(0, 5);
         options = (subjects.length ? subjects : book.authorHeading ? [book.authorHeading] : [])
           .map((s) => ({ subject: s, number: "", basis: "", source: "none" }));
         draw(`Couldn't search for precedent (${e.message}). Type a call number.`);
-        if (options.length) choose(0);
+        if (options.length && !isLocalSeries(input.value)) choose(0);
       });
+  });
+}
+
+/**
+ * "Not published — one of a kind": catalogs a binder, typescript or other unpublished item from the item
+ * itself, with a call number from the local series or by subject (the iPhone app's UnpublishedItemView).
+ */
+function openUnpublished(uid) {
+  const b = state.records.book[uid]; if (!b) return;
+  const current = unpublishedFormOf(b) || "papers";
+  const next = nextLocalNumber(books().filter((x) => x.uid !== uid));
+  const numbering = [
+    ...(b.lcCallNumber ? [["keep", `Keep ${b.lcCallNumber}`, "The item keeps the call number it has."]] : []),
+    ...(isLocalSeries(b.lcCallNumber) ? [] : [["local", `Local series: ${next}`, "Unpublished items in the local series shelve together, in order, after every Library of Congress class."]]),
+    ["subject", "By subject, LC-style…", "Shelves it among published books on the same subject. Add a subject on the next screen, or type a number."],
+  ];
+  const f = (k, label, value, ph = "") => `<div><label class="f">${label}</label><input class="field" name="${k}" value="${esc(value || "")}" placeholder="${esc(ph)}"></div>`;
+  modal(`<h3>Not published</h3><p class="muted" style="font-size:13px">${esc(address(b))}</p>
+    <form id="unpub-form">
+      <div class="label" style="margin-top:16px">What it is</div>
+      ${Object.entries(UNPUBLISHED_FORMS).map(([k, v]) => `<label class="opt" style="margin-top:6px"><input type="radio" name="form" value="${k}" ${k === current ? "checked" : ""}>
+        <span class="os"><b style="font-weight:600">${esc(v.label)}</b><br><span class="muted" style="font-size:12.5px">${esc(v.detail)}</span></span></label>`).join("")}
+      ${f("title", "Title", b.title)}
+      <label class="check"><input type="checkbox" name="titleDevised" ${b.titleDevised ? "checked" : ""}> I made up this title</label>
+      <p class="muted" style="font-size:12.5px;margin-top:4px">Use the title on the spine, cover or first page if there is one. If there isn't, give it a short descriptive title and tick this; the record notes that the title was devised.</p>
+      <div class="two">${f("authorsText", "Made or compiled by", b.authorsText)}${f("publicationPlace", "Place", b.publicationPlace)}</div>
+      <div class="two">${f("year", "Date", b.year, "2019 or 2015-2019")}${f("physicalDescription", "Description", b.physicalDescription, "1 binder (120 leaves) ; 30 cm")}</div>
+      <div class="label" style="margin-top:16px">Call number</div>
+      ${numbering.map(([k, label], i) => `<label class="opt" style="margin-top:6px"><input type="radio" name="numbering" value="${k}" ${i === 0 ? "checked" : ""}><span class="os">${esc(label)}</span></label>`).join("")}
+      <p id="numnote" class="muted" style="font-size:12.5px;margin-top:6px">${esc(numbering[0][2])}</p>
+      <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" id="save">Save</button></div>
+    </form>`, (m, close) => {
+    const form = m.querySelector("#unpub-form"), save = m.querySelector("#save");
+    const refresh = () => {
+      const n = form.numbering.value;
+      m.querySelector("#numnote").textContent = numbering.find(([k]) => k === n)?.[2] || "";
+      save.textContent = n === "subject" ? "Next" : "Save";
+      save.disabled = !form.title.value.trim();
+    };
+    form.addEventListener("input", refresh); form.addEventListener("change", refresh); refresh();
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(form).entries());
+      const title = d.title.trim(); if (!title) return;
+      const patch = { title, titleDevised: !!d.titleDevised, authorsText: d.authorsText.trim(), publicationPlace: d.publicationPlace.trim(),
+        year: d.year.trim(), physicalDescription: d.physicalDescription.trim(), verified: true };
+      Object.assign(patch, unpublishedPatch({ ...b, ...patch }, d.form));
+      if (d.numbering === "local") Object.assign(patch, { lcCallNumber: next, lcClass: "", callNumberLocal: true,
+        callNumberSource: "Assigned locally", callNumberBasis: LOCAL_BASIS });
+      update("book", uid, patch); close();
+      if (d.numbering === "subject") openAssign(uid);
+      else toast("Cataloged as unpublished");
+    });
   });
 }
 
@@ -1838,6 +1916,7 @@ document.addEventListener("click", (e) => {
     case "fix-one": t.disabled = true; t.textContent = "Looking up…";
       return repairFromSpine(uid).then((r) => toast(r?.fixed ? "Record replaced" : "No matching record; identify it by cover")).catch((err) => toast(err.message));
     case "accept-nolc": return openAssign(uid, { accept: true });
+    case "unpublished": return openUnpublished(uid);
     case "export-marc": return exportRecords(t.dataset.format, t);
     case "lookup": return relookup(uid, false);
     case "research": return relookup(uid, true);

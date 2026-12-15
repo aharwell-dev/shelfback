@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { XMLValidator, XMLParser } from "fast-xml-parser";
 import { cutter, titleCutter, classKey, secondCutter, splitCallNumber, buildRecord, toISO2709, toMARCXML, toMODS, marcText,
          parseAddedEntry, normalizeAddedEntries, isPersonalName, assembleCallNumber, withWorkmark, proposedSubjectIndex,
-         shelfNeighbors } from "../src/marc.js";
+         shelfNeighbors, callSortKey, nextLocalNumber, isLocalSeries } from "../src/marc.js";
 
 test("LC cutter table", () => {
   const cases = { Buchanan: "B83", Piano: "P53", Smith: "S65", Queen: "Q44", Adams: "A33", Vision: "V57" };
@@ -151,4 +151,40 @@ test("MARCXML and MODS are well-formed", () => {
   assert.ok(mods.includes("<nonSort>A </nonSort><title>&lt;b&gt;&amp;&lt;/b&gt; &quot;quoted&quot; title</title>"));
   assert.equal(m[0].genre["#text"], "Exhibition catalogs");
   assert.equal(m[0].classification["#text"], "NA1123.P47 A4 1992");
+});
+
+test("an unpublished binder: production statement, mixed materials, local series, devised title", () => {
+  const binder = { uid: "u1", title: "Design development drawings", titleDevised: true, authorsText: "Yale Urban Design Workshop",
+    publicationPlace: "New Haven, Connecticut", year: "2022", physicalDescription: "1 binder (86 leaves) : illustrations ; 30 cm",
+    lcCallNumber: "local 3", callNumberLocal: true, recordSource: "From the item", unpublished: true, unpublishedFormRaw: "papers" };
+  const rec = buildRecord(binder, { now });
+  const text = marcText(rec);
+  const line = (tag) => text.split("\n").filter((l) => l.startsWith(tag + " "));
+  assert.match(line("LDR")[0], /^LDR \d{5}npc a22\d{5}7i 4500$/);
+  assert.deepEqual(line("099"), ["099 __ $a LOCAL 3"]);
+  assert.equal(line("050").length, 0);
+  assert.deepEqual(line("264"), ["264 _0 $a New Haven, Connecticut, $c 2022."]);
+  assert.deepEqual(line("500"), ["500 __ $a Title devised by cataloger."]);
+  assert.deepEqual(rec.fields.map((f) => f.tag), [...rec.fields.map((f) => f.tag)].sort());
+
+  assert.match(marcText(buildRecord({ ...binder, unpublishedFormRaw: "manuscript" }, { now })), /^LDR \d{5}ntm /);
+  assert.match(marcText(buildRecord({ ...binder, unpublishedFormRaw: "printed" }, { now })), /^LDR \d{5}nam /);
+  assert.match(marcText(buildRecord({ ...binder, unpublished: false }, { now })), /264 _1 /);
+
+  const mods = toMODS([binder]);
+  assert.equal(XMLValidator.validate(mods), true);
+  const m = new XMLParser({ ignoreAttributes: false }).parse(mods).modsCollection.mods;
+  assert.equal(m.typeOfResource["#text"], "mixed material");
+  assert.equal(m.originInfo["@_eventType"], "production");
+  assert.equal(m.originInfo.dateCreated, 2022);
+  assert.equal(m.location.shelfLocator, "LOCAL 3");
+  assert.equal(m.classification, undefined);
+});
+
+test("the local series shelves after every LC class, in number order", () => {
+  assert.ok(isLocalSeries("LOCAL 12") && isLocalSeries(" local 2") && !isLocalSeries("LC5215.P5") && !isLocalSeries("LOCALE"));
+  const calls = ["LOCAL 10", "ZA3075.R6 2001", "LOCAL 2", "", "NA2500.A1 1990"];
+  assert.deepEqual([...calls].sort((a, b) => (callSortKey(a) < callSortKey(b) ? -1 : 1)), ["NA2500.A1 1990", "ZA3075.R6 2001", "LOCAL 2", "LOCAL 10", ""]);
+  assert.equal(nextLocalNumber([{ lcCallNumber: "LOCAL 2" }, { lcCallNumber: "LOCAL 10" }, { lcCallNumber: "NA2500" }]), "LOCAL 11");
+  assert.equal(nextLocalNumber([]), "LOCAL 1");
 });

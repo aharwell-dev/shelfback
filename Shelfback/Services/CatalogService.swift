@@ -868,8 +868,10 @@ enum LCCallNumber {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
+    /// The LC class letters; empty for a number in the local series, which is no LC class.
     static func classLetters(_ call: String) -> String {
-        String(call.trimmingCharacters(in: .whitespaces).prefix { $0.isLetter }).uppercased()
+        if LocalSeries.isLocal(call) { return "" }
+        return String(call.trimmingCharacters(in: .whitespaces).prefix { $0.isLetter }).uppercased()
     }
 
     /// Breaks a call number into spine-label lines: "HT\n167\n.J3\n1961".
@@ -897,6 +899,8 @@ enum LCCallNumber {
     static func sortKey(_ call: String) -> String {
         let s = normalize(call)
         guard !s.isEmpty else { return "~" }
+        // The local series for unpublished items follows every LC class, in number order.
+        if LocalSeries.isLocal(s) { return "z" + String(format: "%010ld", LocalSeries.number(s) ?? 0) }
         let letters = String(s.prefix { $0.isLetter })
         var rest = s.dropFirst(letters.count).drop { $0 == " " }
         let numStr = String(rest.prefix { $0.isNumber || $0 == "." }.reversed().drop { $0 == "." }.reversed())

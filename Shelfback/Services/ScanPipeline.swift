@@ -727,6 +727,7 @@ func clearCatalogFields(_ book: Book) {
     book.physicalDescription = ""; book.genresText = ""; book.tableOfContents = ""; book.catalogNotes = ""
     book.addedEntries = ""; book.recordSource = ""; book.oclcNumber = ""
     book.callNumberLocal = false; book.callNumberBasis = ""; book.noLCRecord = false
+    book.unpublished = false; book.unpublishedFormRaw = ""; book.titleDevised = false
 }
 
 /// Applies a catalog record to a book. With `keepingCallNumber`, the book's own call number

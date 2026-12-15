@@ -7,8 +7,8 @@ const UA = { "User-Agent": "Shelfback/0.2 (personal library cataloging app)" };
 
 // MARK: LC conventions
 
-import { normalizeCallNumber } from "./marc.js";
-export { normalizeCallNumber };
+import { normalizeCallNumber, callSortKey } from "./marc.js";
+export { normalizeCallNumber, callSortKey };
 
 export function classLetters(call) {
   return (String(call || "").trim().match(/^[A-Za-z]+/) || [""])[0].toUpperCase();
@@ -20,15 +20,6 @@ export function fromOpenLibraryLCC(n) {
   if (!m) return normalizeCallNumber(n);
   const frac = (m[3] || "").replace(/0+$/, "");
   return normalizeCallNumber(`${m[1]}${parseInt(m[2], 10)}${frac ? "." + frac : ""}${m[4]}`);
-}
-
-/** Sortable key placing call numbers in shelf order. */
-export function callSortKey(call) {
-  const s = normalizeCallNumber(call);
-  if (!s) return "~";
-  const m = s.match(/^([A-Z]+)(\d+(?:\.\d+)?)?(.*)$/);
-  if (!m) return s;
-  return m[1].padEnd(3, " ") + (parseFloat(m[2] || "0").toFixed(4)).padStart(10, "0") + m[3].replace(/\s/g, "");
 }
 
 export function normalizeSubjects(list) {

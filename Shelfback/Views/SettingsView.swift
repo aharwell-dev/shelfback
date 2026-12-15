@@ -327,7 +327,8 @@ struct SettingsView: View {
         recataloging = true
         defer { recataloging = false }
         let service = CatalogService()
-        let pending = books.filter { $0.catalogStatus != .matched && !$0.title.isEmpty }
+        // Unpublished items have nothing to find.
+        let pending = books.filter { $0.catalogStatus != .matched && !$0.title.isEmpty && !$0.unpublished }
         for book in pending {
             let clues = BookClues(title: book.title,
                                   authors: book.authorsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
@@ -581,7 +582,8 @@ enum CatalogExport {
                       "LC Call Number", "LC Class", "Call Number Source", "ISBN", "LCCN", "Subjects",
                       "Bookcase", "Room", "Shelf", "Position", "Catalog Status", "Confirmed", "Notes",
                       "Description", "Genres", "Contents", "Catalog Notes", "Other Names", "Record Source", "OCLC Number",
-                      "Call Number Assigned Locally", "Call Number Basis", "No LC Record"]
+                      "Call Number Assigned Locally", "Call Number Basis", "No LC Record",
+                      "Unpublished", "Unpublished Form", "Title Devised"]
         func esc(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         let sorted = books.sorted { LCCallNumber.sortKey($0.lcCallNumber) < LCCallNumber.sortKey($1.lcCallNumber) }
         var lines = [header.map(esc).joined(separator: ",")]
@@ -593,7 +595,8 @@ enum CatalogExport {
             let local: String = b.callNumberLocal ? "yes" : "no"
             let noLC: String = b.noLCRecord ? "yes" : "no"
             row += [b.physicalDescription, b.genresText, b.tableOfContents, b.catalogNotes, b.addedEntries,
-                    b.recordSource, b.oclcNumber, local, b.callNumberBasis, noLC]
+                    b.recordSource, b.oclcNumber, local, b.callNumberBasis, noLC,
+                    b.unpublished ? "yes" : "no", b.unpublished ? b.unpublishedForm.label : "", b.titleDevised ? "yes" : "no"]
             lines.append(row.map(esc).joined(separator: ","))
         }
         let fileName = libraryName.isEmpty ? "Shelfback-catalog.csv" : "Shelfback catalog (\(BackupManager.fileSafe(libraryName))).csv"

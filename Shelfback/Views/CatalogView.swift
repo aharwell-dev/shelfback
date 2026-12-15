@@ -347,7 +347,7 @@ struct BookRow: View {
                     if !book.lcCallNumber.isEmpty {
                         Text(book.lcCallNumber).font(Theme.mono(11)).foregroundStyle(Theme.inkMuted)
                     } else {
-                        StatusDot(status: book.catalogStatus)
+                        StatusDot(status: book.catalogStatus, unpublished: book.unpublished)
                     }
                 }
             }
@@ -362,7 +362,10 @@ struct BookRow: View {
 
 struct StatusDot: View {
     let status: CatalogStatus
+    /// An unpublished item has no record to find, which is not a problem: shown in neutral gray.
+    var unpublished = false
     private var info: (color: Color, text: String) {
+        if unpublished { return (Theme.inkMuted, "Unpublished") }
         switch status {
         case .matched: return (.green, "LC record")
         case .partial: return (.yellow, "Partial record")

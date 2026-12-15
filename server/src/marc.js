@@ -22,10 +22,36 @@ export function normalizeCallNumber(raw) {
   return s.trim();
 }
 
+// MARK: Unpublished items
+
+/** What an unpublished item is (the iPhone app's UnpublishedForm): sets the record type and MODS resource type. */
+export const UNPUBLISHED_FORMS = {
+  manuscript: { label: "Handwritten or typescript", detail: "A notebook, journal, thesis, or typed manuscript." },
+  papers: { label: "Binder or compiled papers", detail: "A binder, portfolio or box of papers, drawings or photographs put together by hand." },
+  printed: { label: "Printed, not published", detail: "A one-off or a few copies made for an office, a family or an event, never offered for sale." },
+};
+/** The item's form if it was never published, else "". */
+export const unpublishedFormOf = (b) => (b?.unpublished ? (UNPUBLISHED_FORMS[b.unpublishedFormRaw] ? b.unpublishedFormRaw : "papers") : "");
+
+/** The local call-number series for unpublished items: "LOCAL 1", "LOCAL 2", … shelved after every LC class. */
+export const LOCAL_PREFIX = "LOCAL";
+export const isLocalSeries = (call) => /^LOCAL(\s|$)/.test(String(call || "").trim().toUpperCase());
+export const localSeriesNumber = (call) => {
+  if (!isLocalSeries(call)) return null;
+  const n = String(call).trim().slice(LOCAL_PREFIX.length).trim();
+  return /^\d+$/.test(n) ? parseInt(n, 10) : null;
+};
+/** The next free number after the highest in use. */
+export function nextLocalNumber(library) {
+  const used = library.map((b) => localSeriesNumber(b.lcCallNumber)).filter((n) => n != null);
+  return `${LOCAL_PREFIX} ${(used.length ? Math.max(...used) : 0) + 1}`;
+}
+
 /** Sortable key placing call numbers in shelf order (equivalent to LCCallNumber.sortKey). */
 export function callSortKey(call) {
   const s = normalizeCallNumber(call);
   if (!s) return "~";
+  if (isLocalSeries(s)) return "z" + String(localSeriesNumber(s) ?? 0).padStart(10, "0");
   const m = s.match(/^([A-Z]+)\s*(\d+(?:\.\d+)?)?(.*)$/);
   if (!m) return s;
   return m[1].padEnd(3, " ") + parseFloat(m[2] || "0").toFixed(4).padStart(10, "0") + m[3].replace(/\s/g, "");
@@ -170,7 +196,12 @@ const stamp = (d) => `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.
 export function buildRecord(b, { now = new Date() } = {}) {
   const fields = [];
   const fromLC = String(b.recordSource || "") === "Library of Congress";
-  const leader = `00000nam a2200000${fromLC ? " " : "7"}i 4500`;
+  // Record type and level: language material, or manuscript (t) and mixed materials (p) for an
+  // unpublished item; a binder of papers is a collection (c).
+  const form = unpublishedFormOf(b);
+  const type = form === "manuscript" ? "t" : form === "papers" ? "p" : "a";
+  const level = form === "papers" ? "c" : "m";
+  const leader = `00000n${type}${level} a2200000${fromLC ? " " : "7"}i 4500`;
   fields.push(control("001", String(b.uid || "")));
   fields.push(control("005", stamp(now)));
   const y = yearOf(b.year);
@@ -183,7 +214,10 @@ export function buildRecord(b, { now = new Date() } = {}) {
   if (oclc) fields.push(field("035", " ", " ", [["a", `(OCoLC)${oclc}`]]));
   fields.push(field("040", " ", " ", [["b", "eng"], ["e", "rda"]]));
 
-  if (b.lcCallNumber) {
+  if (isLocalSeries(b.lcCallNumber)) {
+    // The local series isn't an LC number: it goes in a local call number field.
+    fields.push(field("099", " ", " ", [["a", normalizeCallNumber(b.lcCallNumber)]]));
+  } else if (b.lcCallNumber) {
     const { a, b: rest } = splitCallNumber(b.lcCallNumber);
     // 050 _0 only for a number the Library of Congress assigned; anything else is _4.
     const local = !!b.callNumberLocal || !/library of congress/i.test(b.callNumberSource || "");
@@ -206,12 +240,14 @@ export function buildRecord(b, { now = new Date() } = {}) {
   if (b.publicationPlace) imprint.push(["a", String(b.publicationPlace).trim()]);
   if (b.publisher) { if (imprint.length) imprint.at(-1)[1] += " :"; imprint.push(["b", String(b.publisher).trim()]); }
   if (y || b.year) { if (imprint.length) imprint.at(-1)[1] += ","; imprint.push(["c", String(b.year).trim()]); }
-  if (imprint.length) fields.push(field("264", " ", "1", finish(imprint)));
+  // An unpublished item is produced, not published (264 second indicator 0).
+  if (imprint.length) fields.push(field("264", " ", form ? "0" : "1", finish(imprint)));
 
   if (b.physicalDescription) fields.push(field("300", " ", " ", [["a", String(b.physicalDescription).trim()]]));
   fields.push(field("336", " ", " ", [["a", "text"], ["b", "txt"], ["2", "rdacontent"]]));
   fields.push(field("337", " ", " ", [["a", "unmediated"], ["b", "n"], ["2", "rdamedia"]]));
   fields.push(field("338", " ", " ", [["a", "volume"], ["b", "nc"], ["2", "rdacarrier"]]));
+  if (b.titleDevised && String(b.title || "").trim()) fields.push(field("500", " ", " ", [["a", "Title devised by cataloger."]]));
   for (const n of splitLines(b.catalogNotes)) fields.push(field("500", " ", " ", [["a", n]]));
   if (b.tableOfContents) fields.push(field("505", "0", " ", [["a", String(b.tableOfContents).trim()]]));
 
@@ -324,15 +360,21 @@ function modsRecord(b) {
     `${b.subtitle ? `<subTitle>${x(b.subtitle)}</subTitle>` : ""}</titleInfo>`);
   if (b.authorHeading) out.push(nameXML(b.authorHeading, "", true, i));
   for (const e of addedEntriesOf(b)) out.push(nameXML(e.heading, e.relator, false, i));
-  out.push(`${i}<typeOfResource>text</typeOfResource>`);
+  const form = unpublishedFormOf(b);
+  out.push(form === "manuscript" ? `${i}<typeOfResource manuscript="yes">text</typeOfResource>`
+    : form === "papers" ? `${i}<typeOfResource collection="yes" manuscript="yes">mixed material</typeOfResource>`
+    : `${i}<typeOfResource>text</typeOfResource>`);
   for (const g of splitList(b.genresText)) out.push(`${i}<genre authority="lcgft">${x(g)}</genre>`);
   const origin = [b.publicationPlace && `<place><placeTerm type="text">${x(b.publicationPlace)}</placeTerm></place>`,
-    b.publisher && `<publisher>${x(b.publisher)}</publisher>`, b.year && `<dateIssued>${x(b.year)}</dateIssued>`,
+    b.publisher && `<publisher>${x(b.publisher)}</publisher>`, b.year && (form ? `<dateCreated>${x(b.year)}</dateCreated>` : `<dateIssued>${x(b.year)}</dateIssued>`),
     b.edition && `<edition>${x(b.edition)}</edition>`, "<issuance>monographic</issuance>"].filter(Boolean);
-  out.push(`${i}<originInfo>${origin.join("")}</originInfo>`);
-  out.push(`${i}<physicalDescription><form authority="marcform">print</form>${b.physicalDescription ? `<extent>${x(b.physicalDescription)}</extent>` : ""}</physicalDescription>`);
+  out.push(`${i}<originInfo${form ? ' eventType="production"' : ""}>${origin.join("")}</originInfo>`);
+  const printForm = !form || form === "printed" ? '<form authority="marcform">print</form>' : "";
+  const extent = b.physicalDescription ? `<extent>${x(b.physicalDescription)}</extent>` : "";
+  if (printForm || extent) out.push(`${i}<physicalDescription>${printForm}${extent}</physicalDescription>`);
   if (b.tableOfContents) out.push(`${i}<tableOfContents>${x(b.tableOfContents)}</tableOfContents>`);
   if (b.authorsText) out.push(`${i}<note type="statement of responsibility">${x(b.authorsText)}</note>`);
+  if (b.titleDevised && String(b.title || "").trim()) out.push(`${i}<note>Title devised by cataloger.</note>`);
   for (const n of splitLines(b.catalogNotes)) out.push(`${i}<note>${x(n)}</note>`);
   for (const s of splitList(b.subjectsText)) {
     const [head, ...subs] = s.split(" -- ").map((p) => p.trim()).filter(Boolean);
@@ -342,7 +384,8 @@ function modsRecord(b) {
     const rest = subs.map((p) => (FORM_SUBDIVISIONS.has(p.toLowerCase()) ? `<genre>${x(p)}</genre>` : isChronological(p) ? `<temporal>${x(p)}</temporal>` : `<topic>${x(p)}</topic>`));
     out.push(`${i}<subject authority="lcsh">${first}${rest.join("")}</subject>`);
   }
-  if (b.lcCallNumber) out.push(`${i}<classification authority="lcc">${x(normalizeCallNumber(b.lcCallNumber))}</classification>`);
+  if (isLocalSeries(b.lcCallNumber)) out.push(`${i}<location><shelfLocator>${x(normalizeCallNumber(b.lcCallNumber))}</shelfLocator></location>`);
+  else if (b.lcCallNumber) out.push(`${i}<classification authority="lcc">${x(normalizeCallNumber(b.lcCallNumber))}</classification>`);
   if (b.isbn) out.push(`${i}<identifier type="isbn">${x(b.isbn)}</identifier>`);
   if (b.lccn) out.push(`${i}<identifier type="lccn">${x(b.lccn)}</identifier>`);
   const oclc = String(b.oclcNumber || "").replace(/\D/g, "");

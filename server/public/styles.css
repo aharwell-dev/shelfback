@@ -86,6 +86,7 @@ label.f { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5
 .status { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--mono); color: var(--muted); }
 .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
 .status.partial i { background: var(--yellow); } .status.notFound i { background: var(--red); } .status.pending i { background: #888; }
+.status.unpublished i { background: var(--muted); }
 
 /* Address badge */
 .badge { display: inline-flex; border-radius: 6px; overflow: hidden; flex: none; }

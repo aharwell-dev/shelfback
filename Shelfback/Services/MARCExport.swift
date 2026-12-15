@@ -33,6 +33,9 @@ struct BookSnapshot: Sendable {
     var callNumberLocal: Bool
     var titleOriginal: String = ""
     var authorsOriginal: String = ""
+    /// Empty for a published book; otherwise the `UnpublishedForm` raw value.
+    var unpublishedForm: String = ""
+    var titleDevised: Bool = false
 
     init(_ b: Book) {
         uid = b.uid; title = b.title; subtitle = b.subtitle; authorsText = b.authorsText
@@ -43,7 +46,10 @@ struct BookSnapshot: Sendable {
         catalogNotes = b.catalogNotes; addedEntries = b.addedEntries; recordSource = b.recordSource
         oclcNumber = b.oclcNumber; catalogURL = b.catalogURL; callNumberLocal = b.callNumberLocal
         titleOriginal = b.titleOriginal; authorsOriginal = b.authorsOriginal
+        unpublishedForm = b.unpublished ? b.unpublishedForm.rawValue : ""; titleDevised = b.titleDevised
     }
+
+    var unpublished: Bool { !unpublishedForm.isEmpty }
 
     var subjects: [String] { MARCText.splitList(subjectsText) }
     var shortTitle: String { Book.abbreviate(title) }
@@ -389,7 +395,12 @@ enum MARCExport {
     static func record(_ b: BookSnapshot, now: Date = Date()) -> MARCRecord {
         var fields: [MARCField] = []
         let fromLC = b.recordSource == "Library of Congress"
-        let leader = "00000nam a2200000\(fromLC ? " " : "7")i 4500"
+        // Record type and level: language material, or manuscript (t) and mixed materials (p) for
+        // an unpublished item; a binder of papers is a collection (c).
+        let form = UnpublishedForm(rawValue: b.unpublishedForm)
+        let type = form == .manuscript ? "t" : form == .papers ? "p" : "a"
+        let level = form == .papers ? "c" : "m"
+        let leader = "00000n\(type)\(level) a2200000\(fromLC ? " " : "7")i 4500"
         fields.append(control("001", b.uid))
         let stamped = stamp(now)
         fields.append(control("005", stamped))
@@ -404,7 +415,10 @@ enum MARCExport {
         if !oclc.isEmpty { fields.append(field("035", " ", " ", [sf("a", "(OCoLC)\(oclc)")])) }
         fields.append(field("040", " ", " ", [sf("b", "eng"), sf("e", "rda")]))
 
-        if !b.lcCallNumber.isEmpty {
+        if LocalSeries.isLocal(b.lcCallNumber) {
+            // The local series isn't an LC number: it goes in a local call number field.
+            fields.append(field("099", " ", " ", [sf("a", LCCallNumber.normalize(b.lcCallNumber))]))
+        } else if !b.lcCallNumber.isEmpty {
             let parts = LCCallNumber.split050(b.lcCallNumber)
             // 050 _0 only for a number the Library of Congress assigned; anything else is _4.
             let local = b.callNumberLocal || !b.callNumberSource.lowercased().contains("library of congress")
@@ -440,12 +454,14 @@ enum MARCExport {
             if !imprint.isEmpty { imprint[imprint.count - 1].value += "," }
             imprint.append(sf("c", MARCText.trim(b.year)))
         }
-        if !imprint.isEmpty { fields.append(field("264", " ", "1", finish(imprint))) }
+        // An unpublished item is produced, not published (264 second indicator 0).
+        if !imprint.isEmpty { fields.append(field("264", " ", b.unpublished ? "0" : "1", finish(imprint))) }
 
         if !b.physicalDescription.isEmpty { fields.append(field("300", " ", " ", [sf("a", MARCText.trim(b.physicalDescription))])) }
         fields.append(field("336", " ", " ", [sf("a", "text"), sf("b", "txt"), sf("2", "rdacontent")]))
         fields.append(field("337", " ", " ", [sf("a", "unmediated"), sf("b", "n"), sf("2", "rdamedia")]))
         fields.append(field("338", " ", " ", [sf("a", "volume"), sf("b", "nc"), sf("2", "rdacarrier")]))
+        if b.titleDevised && !rawTitle.isEmpty { fields.append(field("500", " ", " ", [sf("a", "Title devised by cataloger.")])) }
         for n in MARCText.splitLines(b.catalogNotes) { fields.append(field("500", " ", " ", [sf("a", n)])) }
         if !b.tableOfContents.isEmpty { fields.append(field("505", "0", " ", [sf("a", MARCText.trim(b.tableOfContents))])) }
 
@@ -607,19 +623,26 @@ enum MARCExport {
         out.append("\(i)<titleInfo>\(titleXML)\(sub)</titleInfo>")
         if !b.authorHeading.isEmpty { out.append(nameXML(b.authorHeading, role: "", primary: true, indent: i)) }
         for e in AddedEntry.parseAll(b.addedEntries) { out.append(nameXML(e.heading, role: e.relator, primary: false, indent: i)) }
-        out.append("\(i)<typeOfResource>text</typeOfResource>")
+        switch UnpublishedForm(rawValue: b.unpublishedForm) {
+        case .manuscript: out.append("\(i)<typeOfResource manuscript=\"yes\">text</typeOfResource>")
+        case .papers: out.append("\(i)<typeOfResource collection=\"yes\" manuscript=\"yes\">mixed material</typeOfResource>")
+        default: out.append("\(i)<typeOfResource>text</typeOfResource>")
+        }
         for g in MARCText.splitList(b.genresText) { out.append("\(i)<genre authority=\"lcgft\">\(x(g))</genre>") }
         var origin: [String] = []
         if !b.publicationPlace.isEmpty { origin.append("<place><placeTerm type=\"text\">\(x(b.publicationPlace))</placeTerm></place>") }
         if !b.publisher.isEmpty { origin.append("<publisher>\(x(b.publisher))</publisher>") }
-        if !b.year.isEmpty { origin.append("<dateIssued>\(x(b.year))</dateIssued>") }
+        if !b.year.isEmpty { origin.append(b.unpublished ? "<dateCreated>\(x(b.year))</dateCreated>" : "<dateIssued>\(x(b.year))</dateIssued>") }
         if !b.edition.isEmpty { origin.append("<edition>\(x(b.edition))</edition>") }
         origin.append("<issuance>monographic</issuance>")
-        out.append("\(i)<originInfo>\(origin.joined())</originInfo>")
+        out.append("\(i)<originInfo\(b.unpublished ? " eventType=\"production\"" : "")>\(origin.joined())</originInfo>")
         let extent = b.physicalDescription.isEmpty ? "" : "<extent>\(x(b.physicalDescription))</extent>"
-        out.append("\(i)<physicalDescription><form authority=\"marcform\">print</form>\(extent)</physicalDescription>")
+        let printed = !b.unpublished || b.unpublishedForm == UnpublishedForm.printed.rawValue
+        let form = printed ? "<form authority=\"marcform\">print</form>" : ""
+        if !form.isEmpty || !extent.isEmpty { out.append("\(i)<physicalDescription>\(form)\(extent)</physicalDescription>") }
         if !b.tableOfContents.isEmpty { out.append("\(i)<tableOfContents>\(x(b.tableOfContents))</tableOfContents>") }
         if !b.authorsText.isEmpty { out.append("\(i)<note type=\"statement of responsibility\">\(x(b.authorsText))</note>") }
+        if b.titleDevised && !rawTitle.isEmpty { out.append("\(i)<note>Title devised by cataloger.</note>") }
         for n in MARCText.splitLines(b.catalogNotes) { out.append("\(i)<note>\(x(n))</note>") }
         for s in MARCText.splitList(b.subjectsText) {
             guard let p = MARCHeading.subjectParts(s) else { continue }
@@ -640,7 +663,9 @@ enum MARCExport {
             }.joined()
             out.append("\(i)<subject authority=\"lcsh\">\(first)\(rest)</subject>")
         }
-        if !b.lcCallNumber.isEmpty {
+        if LocalSeries.isLocal(b.lcCallNumber) {
+            out.append("\(i)<location><shelfLocator>\(x(LCCallNumber.normalize(b.lcCallNumber)))</shelfLocator></location>")
+        } else if !b.lcCallNumber.isEmpty {
             out.append("\(i)<classification authority=\"lcc\">\(x(LCCallNumber.normalize(b.lcCallNumber)))</classification>")
         }
         if !b.isbn.isEmpty { out.append("\(i)<identifier type=\"isbn\">\(x(b.isbn))</identifier>") }

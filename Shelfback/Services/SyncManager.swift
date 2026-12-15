@@ -474,6 +474,7 @@ final class SyncManager {
             "tableOfContents": b.tableOfContents, "catalogNotes": b.catalogNotes, "addedEntries": b.addedEntries,
             "recordSource": b.recordSource, "oclcNumber": b.oclcNumber, "callNumberLocal": b.callNumberLocal,
             "callNumberBasis": b.callNumberBasis, "noLCRecord": b.noLCRecord,
+            "unpublished": b.unpublished, "unpublishedFormRaw": b.unpublishedFormRaw, "titleDevised": b.titleDevised,
             "offShelfSince": b.offShelfSince.map(ms) ?? 0, "lastAddress": b.lastAddress,
             "titleOriginal": b.titleOriginal, "authorsOriginal": b.authorsOriginal, "language": b.language
         ]
@@ -484,6 +485,7 @@ final class SyncManager {
     private static let optionalBookKeys: Set<String> = [
         "physicalDescription", "genresText", "tableOfContents", "catalogNotes", "addedEntries",
         "recordSource", "oclcNumber", "callNumberLocal", "callNumberBasis", "noLCRecord",
+        "unpublished", "unpublishedFormRaw", "titleDevised",
         "offShelfSince", "lastAddress", "titleOriginal", "authorsOriginal", "language"
     ]
 
@@ -620,6 +622,9 @@ final class SyncManager {
         if let v = d["callNumberBasis"] as? String { b.callNumberBasis = v }
         if let v = d["callNumberLocal"] as? Bool { b.callNumberLocal = v }
         if let v = d["noLCRecord"] as? Bool { b.noLCRecord = v }
+        if let v = d["unpublished"] as? Bool { b.unpublished = v }
+        if let v = d["unpublishedFormRaw"] as? String { b.unpublishedFormRaw = v }
+        if let v = d["titleDevised"] as? Bool { b.titleDevised = v }
         if let t = (d["offShelfSince"] as? NSNumber)?.doubleValue {
             b.offShelfSince = t > 0 ? Date(timeIntervalSince1970: t / 1000) : nil
         }

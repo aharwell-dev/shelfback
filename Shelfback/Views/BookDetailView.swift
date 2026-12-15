@@ -11,6 +11,7 @@ struct BookDetailView: View {
     @State private var lookingUp: String?
     @State private var confirmDelete = false
     @State private var accepting = false
+    @State private var markingUnpublished = false
     /// A Library of Congress record found for a book whose call number was assigned locally.
     @State private var pendingLC: CatalogRecord?
     @State private var otherCopies: [Book] = []
@@ -23,7 +24,7 @@ struct BookDetailView: View {
 
                 if let problem = CatalogCheck.problem(book) {
                     mismatchPrompt(problem)
-                } else if book.isUnidentified || (book.catalogStatus == .notFound && !book.noLCRecord && !book.callNumberLocal) {
+                } else if !book.unpublished && (book.isUnidentified || (book.catalogStatus == .notFound && !book.noLCRecord && !book.callNumberLocal)) {
                     identifyPrompt
                 }
 
@@ -62,6 +63,17 @@ struct BookDetailView: View {
                     }
                 }
 
+                if canMarkUnpublished {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button { markingUnpublished = true } label: {
+                            Label("Not published — one of a kind", systemImage: "doc.text")
+                        }
+                        .buttonStyle(SignalButtonStyle(filled: false))
+                        Text("For a binder, typescript or anything else that was never published. It is cataloged from the item and never looked up.")
+                            .font(.caption).foregroundStyle(Theme.inkMuted)
+                    }
+                }
+
                 if !book.spineText.isEmpty || !book.graphicNotes.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionLabel(text: "Read from the spine")
@@ -73,34 +85,36 @@ struct BookDetailView: View {
                 }
 
                 VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Button { Task { await relookup(deep: false) } } label: {
-                            Label(lookingUp == "fast" ? "Searching…" : "Look up again", systemImage: "arrow.clockwise")
+                    if !book.unpublished {
+                        HStack(spacing: 10) {
+                            Button { Task { await relookup(deep: false) } } label: {
+                                Label(lookingUp == "fast" ? "Searching…" : "Look up again", systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(SignalButtonStyle(filled: false))
+                            Button { Task { await relookup(deep: true) } } label: {
+                                Label(lookingUp == "deep" ? "Researching…" : "Research online", systemImage: "globe")
+                            }
+                            .buttonStyle(SignalButtonStyle(filled: false))
                         }
-                        .buttonStyle(SignalButtonStyle(filled: false))
-                        Button { Task { await relookup(deep: true) } } label: {
-                            Label(lookingUp == "deep" ? "Researching…" : "Research online", systemImage: "globe")
+                        .disabled(lookingUp != nil || book.title.isEmpty)
+                        .confirmationDialog("The Library of Congress now has a record: \(pendingLC?.lcCallNumber ?? ""). Replace your locally assigned number?",
+                                            isPresented: Binding(get: { pendingLC != nil }, set: { if !$0 { pendingLC = nil } }),
+                                            titleVisibility: .visible) {
+                            Button("Replace") {
+                                if let r = pendingLC { apply(r, to: book) }
+                                pendingLC = nil
+                                try? context.save()
+                            }
+                            Button("Keep my number") {
+                                if let r = pendingLC { apply(r, to: book, keepingCallNumber: true) }
+                                pendingLC = nil
+                                try? context.save()
+                            }
                         }
-                        .buttonStyle(SignalButtonStyle(filled: false))
-                    }
-                    .disabled(lookingUp != nil || book.title.isEmpty)
-                    .confirmationDialog("The Library of Congress now has a record: \(pendingLC?.lcCallNumber ?? ""). Replace your locally assigned number?",
-                                        isPresented: Binding(get: { pendingLC != nil }, set: { if !$0 { pendingLC = nil } }),
-                                        titleVisibility: .visible) {
-                        Button("Replace") {
-                            if let r = pendingLC { apply(r, to: book) }
-                            pendingLC = nil
-                            try? context.save()
+                        if lookingUp == "deep" {
+                            Text("Claude is searching library catalogs and publisher records. This can take a minute.")
+                                .font(.caption).foregroundStyle(Theme.inkMuted)
                         }
-                        Button("Keep my number") {
-                            if let r = pendingLC { apply(r, to: book, keepingCallNumber: true) }
-                            pendingLC = nil
-                            try? context.save()
-                        }
-                    }
-                    if lookingUp == "deep" {
-                        Text("Claude is searching library catalogs and publisher records. This can take a minute.")
-                            .font(.caption).foregroundStyle(Theme.inkMuted)
                     }
                     if !book.isOffShelf {
                         Button { confirmTakeOff = true } label: {
@@ -121,6 +135,7 @@ struct BookDetailView: View {
         .toolbar { Button("Edit") { editing = true } }
         .sheet(isPresented: $editing) { BookEditor(book: book) }
         .sheet(isPresented: $accepting) { AssignCallNumberView(book: book, acceptMode: true) }
+        .sheet(isPresented: $markingUnpublished) { UnpublishedItemView(book: book) }
         .sheet(isPresented: $identifying) {
             IdentifyBookView(initialTitle: book.title, initialAuthors: book.authorsText,
                              spineText: book.spineText, designNotes: book.graphicNotes) { record, clues in
@@ -225,7 +240,14 @@ struct BookDetailView: View {
     private var canAccept: Bool {
         !book.title.isEmpty && book.catalogStatus != .pending
             && (book.lcCallNumber.isEmpty || book.callNumberSource != "Library of Congress")
-            && !book.noLCRecord && !book.callNumberLocal
+            && !book.noLCRecord && !book.callNumberLocal && !book.unpublished
+    }
+
+    /// "Not published — one of a kind" is offered while nothing has been found for the item, or after
+    /// accepting that LC has no record, but not for a book with a catalog record of its own.
+    private var canMarkUnpublished: Bool {
+        !book.unpublished && book.callNumberSource != "Library of Congress"
+            && (book.isUnidentified || book.catalogStatus == .notFound || book.noLCRecord)
     }
 
     private var identifyPrompt: some View {
@@ -233,7 +255,7 @@ struct BookDetailView: View {
             Label(book.title.isEmpty ? "This spine wasn't identified" : "No catalog record found",
                   systemImage: "questionmark.circle.fill")
                 .font(.headline).foregroundStyle(.yellow)
-            Text("Photograph the cover, title page or copyright page, or type the title and author.")
+            Text("Photograph the cover, title page or copyright page, or type the title and author. If it was never published, choose Not published below.")
                 .font(.callout).foregroundStyle(Theme.inkMuted)
             Button { identifying = true } label: { Label("Identify this book", systemImage: "camera.viewfinder") }
                 .buttonStyle(SignalButtonStyle())
@@ -307,7 +329,7 @@ private struct CatalogCard: View {
             HStack {
                 SectionLabel(text: "Catalog record")
                 Spacer()
-                StatusDot(status: book.catalogStatus)
+                StatusDot(status: book.catalogStatus, unpublished: book.unpublished)
             }
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -346,10 +368,11 @@ private struct CatalogCard: View {
                 row("ISBN", book.isbn)
                 row("LCCN", book.lccn)
                 row("OCLC", book.oclcNumber)
+                row("Item", book.unpublished ? "\(book.unpublishedForm.label), not published" : "")
                 row("Source", book.recordSource)
                 row("Found via", book.catalogSource)
                 row("Description", book.physicalDescription)
-                row("Notes", book.catalogNoteLines.joined(separator: "\n"))
+                row("Notes", ((book.titleDevised ? ["Title devised by cataloger."] : []) + book.catalogNoteLines).joined(separator: "\n"))
                 row("Contents", book.tableOfContents)
                 row("Other names", otherNames)
             }
@@ -403,6 +426,7 @@ private struct CatalogCard: View {
 
     /// "LC" or "Assigned locally", under the call number.
     private var callNumberLabel: String? {
+        if LocalSeries.isLocal(book.lcCallNumber) { return "Local series" }
         if book.callNumberLocal { return "Assigned locally" }
         return book.callNumberSource == "Library of Congress" ? "LC" : nil
     }
@@ -424,9 +448,8 @@ private struct CatalogCard: View {
     private var imprint: String {
         var parts: [String] = []
         if !book.edition.isEmpty { parts.append(book.edition) }
-        var pub = ""
-        if !book.publicationPlace.isEmpty { pub += book.publicationPlace + " : " }
-        pub += book.publisher
+        // ISBD: "Place : Publisher, Year", leaving out the punctuation of a missing element.
+        var pub = [book.publicationPlace, book.publisher].filter { !$0.isEmpty }.joined(separator: " : ")
         if !book.year.isEmpty { pub += pub.isEmpty ? book.year : ", \(book.year)" }
         if !pub.isEmpty { parts.append(pub + ".") }
         return parts.joined(separator: " — ")
@@ -487,12 +510,36 @@ struct BookEditor: View {
                 } footer: {
                     Text("For a book in a non-Latin script, the title and authors above are romanized as library catalogs file them (Hanyu Pinyin for Chinese); these keep them as printed.")
                 }
-                Section("Edition and imprint") {
-                    TextField("Edition, e.g. 1st ed.", text: $book.edition)
-                    TextField("Place of publication", text: $book.publicationPlace)
-                    TextField("Publisher", text: $book.publisher)
-                    TextField("Year", text: $book.year)
-                    TextField("Description, e.g. 24 pages : illustrations ; 38 cm", text: $book.physicalDescription)
+                Section {
+                    Toggle("Not published — one of a kind", isOn: $book.unpublished)
+                    if book.unpublished {
+                        Picker("Kind", selection: $book.unpublishedForm) {
+                            ForEach(UnpublishedForm.allCases) { Text($0.label).tag($0) }
+                        }
+                        Toggle("Title devised, not on the item", isOn: $book.titleDevised)
+                    }
+                } header: {
+                    Text("Publication")
+                } footer: {
+                    Text(book.unpublished
+                         ? "Cataloged from the item and never looked up. The record gives where and when it was made, not a publisher."
+                         : "Turn on for a binder, typescript or anything else that was never published.")
+                }
+                if book.unpublished {
+                    Section("Made") {
+                        TextField("Place made", text: $book.publicationPlace)
+                        TextField("Producer, if any", text: $book.publisher)
+                        TextField("Date made, e.g. 2019 or 2015-2019", text: $book.year)
+                        TextField("Description, e.g. 1 binder (120 leaves) ; 30 cm", text: $book.physicalDescription)
+                    }
+                } else {
+                    Section("Edition and imprint") {
+                        TextField("Edition, e.g. 1st ed.", text: $book.edition)
+                        TextField("Place of publication", text: $book.publicationPlace)
+                        TextField("Publisher", text: $book.publisher)
+                        TextField("Year", text: $book.year)
+                        TextField("Description, e.g. 24 pages : illustrations ; 38 cm", text: $book.physicalDescription)
+                    }
                 }
                 Section("Catalog") {
                     TextField("LC call number", text: $book.lcCallNumber).font(Theme.mono(15))
@@ -548,6 +595,7 @@ struct BookEditor: View {
                     }
                     if !original.isEmpty && book.callNumberSource.isEmpty { book.callNumberSource = "Entered by hand" }
                     if !book.lcCallNumber.isEmpty { book.catalogStatus = .matched }
+                    if book.unpublished { book.markUnpublished(book.unpublishedForm) }
                     dismiss()
                 }
             }
@@ -575,9 +623,12 @@ struct AssignCallNumberView: View {
 
     private var chosen: CallNumberOption? { options.first { $0.id == selected } }
     private var normalized: String { LCCallNumber.normalize(number) }
+    /// The next number in the local series, offered for an unpublished item.
+    private var nextLocal: String { LocalSeries.next(after: library.filter { $0.uid != book.uid }.map(\.lcCallNumber)) }
 
     /// How the number in the field was reached; editing it makes it "Entered by hand".
     private var basis: String {
+        if LocalSeries.isLocal(normalized) { return LocalSeries.basis }
         if let o = chosen, !o.number.isEmpty, normalized == o.number { return o.basis }
         return normalized.isEmpty ? "" : "Entered by hand"
     }
@@ -585,6 +636,25 @@ struct AssignCallNumberView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if book.unpublished {
+                    Section {
+                        Button { selected = nil; number = nextLocal } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: normalized == nextLocal ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(normalized == nextLocal ? Theme.signal : Theme.inkMuted)
+                                Text("→ \(nextLocal)").font(Theme.mono(13, weight: .bold)).foregroundStyle(Theme.signal)
+                                Text("next in the series").font(.caption).foregroundStyle(Theme.inkMuted)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } header: {
+                        Text("Local series")
+                    } footer: {
+                        Text("Unpublished items numbered in the local series shelve together, in order, after every Library of Congress class.")
+                    }
+                }
                 Section {
                     if options.isEmpty && !loading {
                         Text("There are no subject headings or main entry to classify by. Type a call number below.")
@@ -703,6 +773,138 @@ struct AssignCallNumberView: View {
         if book.recordSource.isEmpty { book.recordSource = "From the item" }
         try? context.save()
         dismiss()
+    }
+}
+
+/// Catalogs something that was never published (a binder, a typescript, a bound set of drawings)
+/// from the item itself: what it is, its title, who made it, where and when, and a call number from
+/// the local series or by subject. It is never looked up in library catalogs afterwards.
+struct UnpublishedItemView: View {
+    @Bindable var book: Book
+    @Query private var library: [Book]
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var form: UnpublishedForm = .papers
+    @State private var title = ""
+    @State private var devised = false
+    @State private var maker = ""
+    @State private var place = ""
+    @State private var date = ""
+    @State private var extent = ""
+    @State private var numbering: Numbering = .local
+    @State private var assigning = false
+    @State private var loaded = false
+
+    enum Numbering: Hashable { case keep, local, subject }
+
+    private var nextLocal: String { LocalSeries.next(after: library.filter { $0.uid != book.uid }.map(\.lcCallNumber)) }
+    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("What it is") {
+                    ForEach(UnpublishedForm.allCases) { f in
+                        Button { form = f } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Image(systemName: form == f ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(form == f ? Theme.signal : Theme.inkMuted)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(f.label).font(.callout).foregroundStyle(Theme.ink)
+                                    Text(f.detail).font(.caption).foregroundStyle(Theme.inkMuted)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Section {
+                    TextField("Title", text: $title, axis: .vertical)
+                    Toggle("I made up this title", isOn: $devised)
+                } header: {
+                    Text("Title")
+                } footer: {
+                    Text("Use the title on the spine, cover or first page if there is one. If there isn't, give it a short descriptive title and turn this on; the record notes that the title was devised.")
+                }
+
+                Section("Made") {
+                    TextField(form == .papers ? "Compiled by" : "Made by", text: $maker)
+                    TextField("Place", text: $place)
+                    TextField("Date, e.g. 2019 or 2015-2019", text: $date)
+                    TextField("Description, e.g. 1 binder (120 leaves) ; 30 cm", text: $extent, axis: .vertical)
+                }
+
+                Section {
+                    Picker("Call number", selection: $numbering) {
+                        if !book.lcCallNumber.isEmpty {
+                            Text("Keep \(book.lcCallNumber)").tag(Numbering.keep)
+                        }
+                        if !LocalSeries.isLocal(book.lcCallNumber) {
+                            Text("Local series: \(nextLocal)").tag(Numbering.local)
+                        }
+                        Text("By subject, LC-style…").tag(Numbering.subject)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("Call number")
+                } footer: {
+                    switch numbering {
+                    case .local: Text("Unpublished items in the local series shelve together, in order, after every Library of Congress class.")
+                    case .subject: Text("Shelves it among published books on the same subject. Add a subject on the next screen, or type a number.")
+                    case .keep: Text("The item keeps the call number it has.")
+                    }
+                }
+            }
+            .navigationTitle("Not published")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(numbering == .subject ? "Next" : "Save") { save() }
+                        .disabled(trimmedTitle.isEmpty)
+                }
+            }
+            .onAppear(perform: load)
+            // After a call number by subject is chosen (or the sheet is cancelled), this sheet closes too.
+            .sheet(isPresented: $assigning, onDismiss: { dismiss() }) { AssignCallNumberView(book: book) }
+        }
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if book.unpublished { form = book.unpublishedForm }
+        title = book.title
+        devised = book.titleDevised
+        maker = book.authorsText
+        place = book.publicationPlace
+        date = book.year
+        extent = book.physicalDescription
+        numbering = book.lcCallNumber.isEmpty ? .local : .keep
+    }
+
+    @MainActor private func save() {
+        book.title = trimmedTitle
+        book.titleDevised = devised
+        book.authorsText = maker.trimmingCharacters(in: .whitespacesAndNewlines)
+        book.publicationPlace = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        book.year = date.trimmingCharacters(in: .whitespacesAndNewlines)
+        book.physicalDescription = MARCText.trim(extent)
+        book.markUnpublished(form)
+        book.verified = true
+        if numbering == .local {
+            book.lcCallNumber = nextLocal
+            book.lcClass = ""
+            book.callNumberLocal = true
+            book.callNumberSource = "Assigned locally"
+            book.callNumberBasis = LocalSeries.basis
+        }
+        try? context.save()
+        if numbering == .subject { assigning = true } else { dismiss() }
     }
 }
 

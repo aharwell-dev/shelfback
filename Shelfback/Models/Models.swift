@@ -204,6 +204,53 @@ enum CatalogStatus: String, Codable {
     case pending, matched, partial, notFound
 }
 
+/// What an unpublished item is. Sets the MARC record type (leader 06–07) and the MODS resource type,
+/// and must match `UNPUBLISHED_FORMS` in the server's marc.js.
+enum UnpublishedForm: String, Codable, CaseIterable, Identifiable {
+    case manuscript, papers, printed
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .manuscript: return "Handwritten or typescript"
+        case .papers: return "Binder or compiled papers"
+        case .printed: return "Printed, not published"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .manuscript: return "A notebook, journal, thesis, or typed manuscript."
+        case .papers: return "A binder, portfolio or box of papers, drawings or photographs put together by hand."
+        case .printed: return "A one-off or a few copies made for an office, a family or an event, never offered for sale."
+        }
+    }
+}
+
+/// The local call-number series for unpublished items: "LOCAL 1", "LOCAL 2", … They shelve together,
+/// in number order, after every Library of Congress class.
+enum LocalSeries {
+    static let prefix = "LOCAL"
+
+    /// How a number in the series was reached, shown under it.
+    static let basis = "Local series for unpublished items"
+
+    static func isLocal(_ call: String) -> Bool {
+        let s = call.trimmingCharacters(in: .whitespaces).uppercased()
+        return s == prefix || s.hasPrefix(prefix + " ")
+    }
+
+    static func number(_ call: String) -> Int? {
+        guard isLocal(call) else { return nil }
+        return Int(call.trimmingCharacters(in: .whitespaces).dropFirst(prefix.count).trimmingCharacters(in: .whitespaces))
+    }
+
+    /// The next free number after the highest in use.
+    static func next(after calls: [String]) -> String {
+        "\(prefix) \((calls.compactMap(number).max() ?? 0) + 1)"
+    }
+}
+
 @Model
 final class Book {
     var uid: String = ""
@@ -266,6 +313,15 @@ final class Book {
     var callNumberBasis: String = ""
     /// The owner accepted that no Library of Congress record exists for this book.
     var noLCRecord: Bool = false
+
+    // Unpublished items (added with the "Not published" setting; defaults keep existing catalogs readable)
+    /// Never published: a binder, a typescript, a bound set of drawings, something one of a kind.
+    /// It is never looked up in library catalogs, and its record states production, not publication.
+    var unpublished: Bool = false
+    /// What kind of unpublished item it is: an `UnpublishedForm` raw value.
+    var unpublishedFormRaw: String = ""
+    /// The title was made up by the owner, not taken from the item.
+    var titleDevised: Bool = false
 
     // Location
     var position: Int
@@ -390,6 +446,20 @@ final class Book {
 
     var isUnidentified: Bool { title.isEmpty || catalogStatus == .pending }
 
+    var unpublishedForm: UnpublishedForm {
+        get { UnpublishedForm(rawValue: unpublishedFormRaw) ?? .papers }
+        set { unpublishedFormRaw = newValue.rawValue }
+    }
+
+    /// Marks the book as never published and closes out its catalog status: there is nothing to look up.
+    func markUnpublished(_ form: UnpublishedForm) {
+        unpublished = true
+        unpublishedForm = form
+        noLCRecord = true
+        if recordSource.isEmpty { recordSource = "From the item" }
+        if !title.isEmpty { catalogStatus = .matched }
+    }
+
     var subjects: [String] {
         subjectsText.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
@@ -410,7 +480,8 @@ final class Book {
     /// Text used for search: everything a person might type.
     var searchBlob: String {
         [title, subtitle, authorsText, authorHeading, titleOriginal, authorsOriginal, language, spineText, publisher, edition, year, isbn, lccn, lcCallNumber, subjectsText, address, notes,
-         genresText, catalogNotes, tableOfContents, addedEntries, physicalDescription, oclcNumber]
+         genresText, catalogNotes, tableOfContents, addedEntries, physicalDescription, oclcNumber,
+         unpublished ? "unpublished \(unpublishedForm.label)" : ""]
             .joined(separator: " ")
     }
 

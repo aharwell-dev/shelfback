@@ -16,6 +16,7 @@ struct ReviewModeView: View {
     @State private var confirmDelete = false
     @State private var dragOffset: CGFloat = 0
     @State private var spineZoomed = false
+    @State private var markingUnpublished: Book?
 
     private var books: [Book] { shelf.orderedBooks }
 
@@ -39,7 +40,7 @@ struct ReviewModeView: View {
                                 // pinch, double-tap or the full-screen button for a closer look.
                                 SpineInPhoto(book: book) { spineZoomed = $0 }
                                     .frame(height: min(300, max(150, geo.size.height * 0.4)))
-                                ReviewCard(book: book)
+                                ReviewCard(book: book) { markingUnpublished = book }
                             }
                             .padding(.horizontal)
                             .padding(.vertical, 10)
@@ -70,6 +71,7 @@ struct ReviewModeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $editing) { BookEditor(book: $0) }
+            .sheet(item: $markingUnpublished) { UnpublishedItemView(book: $0) }
             .sheet(item: $identifying) { book in
                 IdentifyBookView(initialTitle: book.title, initialAuthors: book.authorsText,
                                  spineText: book.spineText, designNotes: book.graphicNotes) { record, clues in
@@ -328,6 +330,8 @@ struct SpineInPhoto: View {
 /// The catalog record laid out for quick checking.
 private struct ReviewCard: View {
     let book: Book
+    /// Opens "Not published" for an item no catalog has.
+    var markUnpublished: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -337,7 +341,7 @@ private struct ReviewCard: View {
                 if book.verified {
                     Label("Confirmed", systemImage: "checkmark.seal.fill").font(.caption.bold()).foregroundStyle(.green)
                 } else {
-                    StatusDot(status: book.catalogStatus)
+                    StatusDot(status: book.catalogStatus, unpublished: book.unpublished)
                 }
             }
             Text(book.title.isEmpty ? "Unidentified spine" : book.title).font(Theme.display(26))
@@ -359,6 +363,17 @@ private struct ReviewCard: View {
             if book.isUnidentified {
                 Label("Not identified. Tap Identify to photograph the cover or type the title.", systemImage: "questionmark.circle")
                     .font(.footnote).foregroundStyle(.yellow)
+            }
+            if book.unpublished {
+                Text("\(book.unpublishedForm.label), not published").font(.caption).foregroundStyle(Theme.inkMuted)
+            } else if book.callNumberSource != "Library of Congress"
+                        && (book.isUnidentified || book.catalogStatus == .notFound || book.noLCRecord) {
+                Button(action: markUnpublished) {
+                    Label("Never published? Catalog it from the item", systemImage: "doc.text")
+                        .font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.signal)
             }
         }
         .padding(16)

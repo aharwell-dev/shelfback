@@ -79,6 +79,10 @@ struct LibraryArchive: Codable {
         var callNumberLocal: Bool?
         var callNumberBasis: String?
         var noLCRecord: Bool?
+        // Unpublished items (absent in older files).
+        var unpublished: Bool?
+        var unpublishedFormRaw: String?
+        var titleDevised: Bool?
         // Not on shelf (absent in older files).
         var offShelfSince: Date?
         var lastAddress: String?
@@ -143,6 +147,9 @@ struct LibraryArchive: Codable {
             tableOfContents: b.tableOfContents, catalogNotes: b.catalogNotes, addedEntries: b.addedEntries,
             recordSource: b.recordSource, oclcNumber: b.oclcNumber, callNumberLocal: b.callNumberLocal,
             callNumberBasis: b.callNumberBasis, noLCRecord: b.noLCRecord,
+            unpublished: b.unpublished ? true : nil,
+            unpublishedFormRaw: b.unpublishedFormRaw.isEmpty ? nil : b.unpublishedFormRaw,
+            titleDevised: b.titleDevised ? true : nil,
             offShelfSince: b.offShelfSince, lastAddress: b.lastAddress.isEmpty ? nil : b.lastAddress,
             titleOriginal: b.titleOriginal.isEmpty ? nil : b.titleOriginal,
             authorsOriginal: b.authorsOriginal.isEmpty ? nil : b.authorsOriginal,
@@ -185,6 +192,8 @@ struct LibraryArchive: Codable {
         b.addedEntries = r.addedEntries ?? ""; b.recordSource = r.recordSource ?? ""
         b.oclcNumber = r.oclcNumber ?? ""; b.callNumberLocal = r.callNumberLocal ?? false
         b.callNumberBasis = r.callNumberBasis ?? ""; b.noLCRecord = r.noLCRecord ?? false
+        b.unpublished = r.unpublished ?? false; b.unpublishedFormRaw = r.unpublishedFormRaw ?? ""
+        b.titleDevised = r.titleDevised ?? false
         b.titleOriginal = r.titleOriginal ?? ""; b.authorsOriginal = r.authorsOriginal ?? ""
         b.language = r.language ?? ""
         return b

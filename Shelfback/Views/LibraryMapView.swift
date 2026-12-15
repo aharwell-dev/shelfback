@@ -964,7 +964,7 @@ enum CaseSynopsis {
     }
 
     private static func yearPhrase(_ books: [Book]) -> String? {
-        let years = books.compactMap { year(from: $0.year) }
+        let years = books.filter { !$0.unpublished }.compactMap { year(from: $0.year) }
         guard let low = years.min(), let high = years.max() else { return nil }
         return low == high ? "published in \(low)" : "published between \(low) and \(high)"
     }
